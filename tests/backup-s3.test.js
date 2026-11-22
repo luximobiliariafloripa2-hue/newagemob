@@ -65,13 +65,16 @@ test('S3: gravar, ler, existir, listar paginado; Content-MD5 e Object Lock por p
   assert.throws(() => criarDestinoS3({ endpoint: sim.url, regiao: 'r', bucket: 'b', chaveId: 'x', segredo: 'y', objectLock: 'QUALQUER' }), { codigo: 'object_lock_invalido' });
 });
 
-test('S3: o módulo não tem operação de exclusão nem altera retenção', async (t) => {
+test('S3: o módulo não tem operação de exclusão nem forma de reduzir retenção', async (t) => {
   const fonte = fs.readFileSync(path.join(__dirname, '..', 'src', 'services', 'backup', 'BackupDestinoS3.js'), 'utf8');
-  for (const proibido of ['DeleteObjectCommand', 'DeleteObjectsCommand', 'PutObjectRetentionCommand', 'PutObjectLegalHoldCommand', 'PutBucketLifecycleConfigurationCommand', 'BypassGovernanceRetention']) {
+  // PutObjectRetention existe só para ESTENDER (garantirRetencao); bypass de
+  // governance, legal hold, ciclo de vida e exclusão não podem existir.
+  for (const proibido of ['DeleteObjectCommand', 'DeleteObjectsCommand', 'PutObjectLegalHoldCommand', 'PutBucketLifecycleConfigurationCommand', 'PutObjectLockConfigurationCommand', 'BypassGovernanceRetention']) {
     assert.ok(!fonte.includes(proibido), `${proibido} não pode existir no destino`);
   }
   const d = destinoS3(await simulador(t));
-  assert.deepEqual(Object.keys(d).sort(), ['colocar', 'existe', 'listar', 'obter', 'tipo', 'verificarAcesso']);
+  assert.deepEqual(Object.keys(d).sort(), ['colocar', 'existe', 'garantirRetencao', 'lerRetencao', 'listar', 'obter', 'retencao', 'tipo', 'verificarAcesso']);
+  assert.equal(d.retencao, null, 'sem Object Lock, sem proteção a aplicar');
 });
 
 test('S3: backup completo, incremental e restauração integral pelo destino simulado', async (t) => {
@@ -189,7 +192,11 @@ test('S3: configuração por ambiente, regras de produção e logs sem credencia
     const erro = (env) => configurarBackup({ db: amb.db, storageBase: amb.STORAGE, env }).erroConfiguracao;
     assert.equal(erro({ ...base, NODE_ENV: 'production' }), 'BACKUP_S3_ENDPOINT_invalido', 'http recusado em produção');
     assert.equal(erro({ ...base, NODE_ENV: 'production', BACKUP_S3_ENDPOINT: 'https://s3.us-west-004.backblazeb2.com' }), 'object_lock_obrigatorio_em_producao');
-    assert.equal(erro({ ...base, NODE_ENV: 'production', BACKUP_S3_ENDPOINT: 'https://s3.us-west-004.backblazeb2.com', BACKUP_S3_OBJECT_LOCK: 'governance' }), null, 'produção válida com https + Object Lock');
+    const prod = { ...base, NODE_ENV: 'production', BACKUP_S3_ENDPOINT: 'https://s3.us-west-004.backblazeb2.com', BACKUP_S3_OBJECT_LOCK: 'governance' };
+    assert.equal(erro(prod), 'verificacao_de_retencao_obrigatoria_em_producao', 'produção exige reler a retenção (chave com readFileRetentions)');
+    assert.equal(erro({ ...prod, BACKUP_S3_VERIFICAR_RETENCAO: 'true' }), null, 'produção válida com https + Object Lock + verificação');
+    assert.equal(erro({ ...base, BACKUP_S3_LOCK_FOLGA_DIAS: '31' }), 'BACKUP_S3_LOCK_FOLGA_DIAS_invalida');
+    assert.equal(erro({ ...base, BACKUP_S3_LOCK_FOLGA_DIAS: '-1' }), 'numero_invalido');
     assert.equal(erro({ ...base, BACKUP_S3_SEGREDO: '' }), 'BACKUP_S3_SEGREDO_ausente');
     assert.equal(erro({ ...base, BACKUP_S3_BUCKET: 'Bucket_Invalido' }), 'BACKUP_S3_BUCKET_invalido');
     assert.equal(erro({ ...base, BACKUP_S3_OBJECT_LOCK: 'talvez' }), 'BACKUP_S3_OBJECT_LOCK_invalido');

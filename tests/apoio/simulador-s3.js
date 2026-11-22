@@ -20,7 +20,8 @@ const xmlErro = (codigo) => `<?xml version="1.0" encoding="UTF-8"?><Error><Code>
 
 function criarSimuladorS3({ bucket = 'agemob-backup-teste', chaves = { 'chave-teste-id': 'ok', 'chave-segredo-errado': 'assinatura' }, tamanhoPagina = 2 } = {}) {
   const objetos = new Map();
-  const registro = { requisicoes: [], exclusoes: 0 };
+  const ocultos = new Map();
+  const registro = { requisicoes: [], exclusoes: 0, bypass: 0, extensoes: [] };
   const falhas = [];
 
   const servidor = http.createServer((req, res) => {
@@ -31,7 +32,7 @@ function criarSimuladorS3({ bucket = 'agemob-backup-teste', chaves = { 'chave-te
       const url = new URL(req.url, 'http://simulador');
       const [, bucketReq, ...resto] = url.pathname.split('/');
       const chave = resto.map(decodeURIComponent).join('/');
-      registro.requisicoes.push({ metodo: req.method, chave, cabecalhos: req.headers });
+      registro.requisicoes.push({ metodo: req.method, chave, consulta: url.search, cabecalhos: req.headers });
 
       const erro = (status, codigo) => {
         res.writeHead(status, { 'content-type': 'application/xml' });
@@ -44,7 +45,9 @@ function criarSimuladorS3({ bucket = 'agemob-backup-teste', chaves = { 'chave-te
       if (situacaoChave === 'assinatura') return erro(403, 'SignatureDoesNotMatch');
       if (bucketReq !== bucket) return erro(404, 'NoSuchBucket');
 
-      const regra = falhas.find(f => f.vezes > 0 && (!f.metodo || f.metodo === req.method) && (!f.prefixo || chave.startsWith(f.prefixo)));
+      const ehRetencao = url.searchParams.has('retention');
+      const regra = falhas.find(f => f.vezes > 0 && (!f.metodo || f.metodo === req.method) && (!f.prefixo || chave.startsWith(f.prefixo))
+        && (f.retencao === undefined || f.retencao === ehRetencao));
       if (regra) {
         regra.vezes--;
         if (regra.acao === 'erro') return erro(regra.status || 500, regra.status === 503 ? 'ServiceUnavailable' : 'InternalError');
@@ -65,6 +68,40 @@ function criarSimuladorS3({ bucket = 'agemob-backup-teste', chaves = { 'chave-te
           + (truncado ? `<NextContinuationToken>${inicio + tamanhoPagina}</NextContinuationToken>` : '')
           + pagina.map(k => `<Contents><Key>${k}</Key><Size>${objetos.get(k).corpo.length}</Size></Contents>`).join('')
           + '</ListBucketResult>');
+      }
+
+      // Object Lock por objeto (Get/PutObjectRetention), com as regras do
+      // governance sem bypass: nunca encurtar, nunca trocar o modo.
+      if (ehRetencao) {
+        if (req.headers['x-amz-bypass-governance-retention']) registro.bypass++;
+        const obj = objetos.get(chave);
+        if (req.method === 'GET') {
+          if (situacaoChave === 'sem-leitura-retencao') return erro(403, 'AccessDenied');
+          if (!obj) return erro(404, 'NoSuchKey');
+          if (!obj.lock || !obj.lock.ate) return erro(404, 'NoSuchObjectLockConfiguration');
+          res.writeHead(200, { 'content-type': 'application/xml' });
+          return res.end(`<?xml version="1.0" encoding="UTF-8"?><Retention xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Mode>${obj.lock.modo}</Mode><RetainUntilDate>${new Date(obj.lock.ate).toISOString()}</RetainUntilDate></Retention>`);
+        }
+        if (req.method === 'PUT') {
+          // Como provedores que recusam os checksums novos do SDK: só Content-MD5.
+          if (Object.keys(req.headers).some(h => h.startsWith('x-amz-checksum-'))) return erro(400, 'InvalidArgument');
+          const md5 = req.headers['content-md5'];
+          if (!md5) return erro(400, 'InvalidRequest');
+          if (md5 !== crypto.createHash('md5').update(corpo).digest('base64')) return erro(400, 'BadDigest');
+          if (!obj) return erro(404, 'NoSuchKey');
+          const txt = corpo.toString('utf8');
+          const modo = (/<Mode>([^<]+)<\/Mode>/.exec(txt) || [])[1];
+          const ate = (/<RetainUntilDate>([^<]+)<\/RetainUntilDate>/.exec(txt) || [])[1];
+          if (!modo || !ate || Number.isNaN(Date.parse(ate))) return erro(400, 'MalformedXML');
+          const atual = obj.lock || {};
+          if (atual.modo && atual.modo !== modo) return erro(403, 'AccessDenied');
+          if (atual.ate && Date.parse(ate) < Date.parse(atual.ate)) return erro(403, 'AccessDenied');
+          obj.lock = { modo, ate: new Date(Date.parse(ate)).toISOString() };
+          registro.extensoes.push({ chave, ate: obj.lock.ate });
+          res.writeHead(200);
+          return res.end();
+        }
+        return erro(405, 'MethodNotAllowed');
       }
 
       if (req.method === 'PUT') {
@@ -99,6 +136,8 @@ function criarSimuladorS3({ bucket = 'agemob-backup-teste', chaves = { 'chave-te
   return {
     bucket, objetos, registro,
     falhar(regra) { falhas.push({ vezes: 1, ...regra }); },
+    /** Simula um objeto oculto (versão de ocultação por cima): some de HEAD/GET/LIST. */
+    ocultar(chave) { ocultos.set(chave, objetos.get(chave)); objetos.delete(chave); },
     limparFalhas() { falhas.length = 0; },
     async iniciar() {
       await new Promise(r => servidor.listen(0, '127.0.0.1', r));

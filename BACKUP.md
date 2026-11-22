@@ -126,6 +126,27 @@ Dependência: `@aws-sdk/client-s3@3.1161.0` (fixada, sem `^`), autorizada na Eta
 | D6.10 | SIGTERM: o encerramento não era testável, e uma falha no meio podia impedir a saída. | `instalarDesligamentoSeguro` com o backup e as operações em paralelo. **Sempre sai** em até `timeout + folga` (25 + 3 s, abaixo dos ~30 s do Render). | SIGTERM: espera a operação… |
 | D6.11 | Restauração com credencial de leitura errada aparecia como "objeto ausente". | Códigos `destino_*` também na restauração | S3: credenciais inválidas… |
 
+### D7 — Proteção dos documentos citados pelos backups (Etapa 4E)
+
+**Problema:** cada documento vai uma única vez para `arquivos/` (nome = conteúdo) e recebia trava de 30 dias só no envio, mas todo manifesto cita **todos** os documentos e fica guardado por 3, 35, 84 ou 1.826 dias. Depois de 30 dias, quem controlasse a conta poderia apagar um documento e deixar backups preservados irrestauráveis.
+
+**Regra:** o manifesto da série S de uma execução iniciada em T só é gravado se **todo** documento citado estiver travado até pelo menos **T + dias(S) + folga** (folga padrão 2 dias).
+
+| # | Como | Teste |
+|---|---|---|
+| D7.1 | Passo 6b do orquestrador: para cada documento cuja trava conhecida (`estado.json` → `retencoes`) não cobre a série mais exigente da execução, ou que acabou de ser gravado, `garantirRetencao` **lê** a trava (`GetObjectRetention`), **estende** se for menor (`PutObjectRetention`) e **relê** para confirmar. Até 8 em paralelo, fora da trava de operações. | retenção: cada manifesto só é gravado… |
+| D7.2 | **Nunca reduz:** só pede data maior que a atual; mantém o modo do objeto; nunca envia bypass de governance (a chave também não tem `bypassGovernance`). Sem leitura, o provedor recusa o pedido menor e nada é gravado sem proteção. | retenção: nunca reduz… / (destino) estende sem reduzir… |
+| D7.3 | **Falha não vira backup válido:** série sem proteção confirmada não grava manifesto nem é marcada no estado (tenta de novo na próxima execução) e gera alerta `retencao_insuficiente` (`serie:codigo`). Se nenhuma série ficar protegida, a execução falha. | retenção: falha ao estender… |
+| D7.4 | **Documento ausente/oculto no destino:** sai do estado local, é relido e reenviado com a trava que já tinha (nunca menos); na verificação diária o reenvio acontece na mesma execução. | retenção: documento oculto… |
+| D7.5 | **Prazo só do necessário:** documento que deixa de ser citado não é mais estendido (a trava termina ~5 anos após o último mensal que o citou). Ao estender, vai ao menos até o prazo de `arquivos` (30 dias), para a série horária não reabrir a trava a toda hora. | retenção: restaurações das 4 séries… |
+| D7.6 | `PutObjectRetention` exige checksum: o `x-amz-checksum-crc32` que o SDK enviaria é trocado por `Content-MD5` (aceito pelo B2 também com Object Lock). | (destino) … Content-MD5 |
+| D7.7 | Manifesto registra `protecao: { modo, exigidaAte, verificada }`. | retenção: cada manifesto só é gravado… |
+| D7.8 | Interrupção (SIGTERM) durante a extensão não altera o estado; a execução seguinte conclui. | retenção: interrupção durante a extensão… |
+
+**Custo:** armazenamento zero a mais (`arquivos/` já não tem regra de exclusão). Chamadas: cerca de 1 leitura + 1 extensão por documento por mês (na virada do mês), mais 1 leitura por documento novo.
+
+**Exige** `readFileRetentions` na chave do servidor (chave v4, ainda não criada) e `BACKUP_S3_VERIFICAR_RETENCAO=true`, obrigatório em produção.
+
 **Revisados sem problema:**
 - O middleware não bloqueia requisições indefinidamente: a espera de cada uma é limitada pela drenagem (15 s) mais a captura (ms). Uma concessão vazada só adia backups, e o teste prova isso.
 - Concorrência entre assinatura, pagamento e backup: teste HTTP com 32 requisições simultâneas e 5 backups; todo manifesto restaurado é coerente.
@@ -148,7 +169,9 @@ Dependência: `@aws-sdk/client-s3@3.1161.0` (fixada, sem `^`), autorizada na Eta
 | `BACKUP_S3_CHAVE_ID` | s3 | keyID da application key do B2 |
 | `BACKUP_S3_SEGREDO` | s3 | applicationKey (segredo) |
 | `BACKUP_S3_OBJECT_LOCK` | s3 (produção) | `GOVERNANCE` ou `COMPLIANCE`. **Obrigatório em produção.** |
-| `BACKUP_S3_LOCK_DIAS_{HORARIO,DIARIO,SEMANAL,MENSAL,ARQUIVOS}` | — | Retenção por prefixo. Padrão 3 / 35 / 84 / 1826 / 30. Máximo 3653. |
+| `BACKUP_S3_LOCK_DIAS_{HORARIO,DIARIO,SEMANAL,MENSAL,ARQUIVOS}` | — | Retenção por prefixo. Padrão 3 / 35 / 84 / 1826 / 30. Máximo 3653. Os prazos das séries também definem até quando os documentos citados ficam travados (D7); `ARQUIVOS` é a trava mínima de um documento. **Uma trava pode ser estendida depois, nunca encurtada: comece com prazos curtos.** |
+| `BACKUP_S3_VERIFICAR_RETENCAO` | s3 (produção) | `true` relê a trava de cada documento depois de estendê-la (exige `readFileRetentions` na chave). **Obrigatório em produção.** |
+| `BACKUP_S3_LOCK_FOLGA_DIAS` | — | Margem somada ao prazo de cada série na proteção dos documentos. Padrão 2, máximo 30. |
 | `BACKUP_S3_ESCRITA_CONDICIONAL` | — | `true` envia `If-None-Match: *` (ativar só se a homologação provar o suporte no B2) |
 | `BACKUP_S3_CHECKSUM_SHA256` | — | `true` envia `x-amz-checksum-sha256` (idem) |
 | `BACKUP_DESTINO_DIR` | sistema_arquivos | Pasta do destino local (fora do STORAGE_DIR) |
@@ -172,10 +195,11 @@ diario/…  semanal/…  mensal/…          mesma estrutura, 1ª execução do 
 | Prefixo | Object Lock (por objeto, no envio) | Regra de ciclo de vida do bucket (configurar no B2) |
 |---|---|---|
 | `horario/` | 3 dias | ocultar após 3 dias, apagar ocultos após 1 dia |
-| `diario/` | 35 dias | ocultar após 35 dias |
-| `semanal/` | 84 dias | ocultar após 84 dias |
-| `mensal/` | 1.826 dias (5 anos, sujeito ao jurídico) | ocultar após 1.826 dias |
-| `arquivos/` | 30 dias | **nenhuma** (documentos permanecem) |
+| `diario/` | 35 dias | ocultar após 35 dias, apagar ocultos após 1 dia |
+| `semanal/` | 84 dias | ocultar após 84 dias, apagar ocultos após 1 dia |
+| `mensal/` | 1.826 dias (5 anos, sujeito ao jurídico) | ocultar após 1.826 dias, apagar ocultos após 1 dia |
+| `arquivos/` | 30 dias no envio; **estendida** até a data exigida pelos manifestos que citam o documento (D7) | **nenhuma** (documentos permanecem) |
+| `homologacao/` | 1 dia (só testes) | **nenhuma** (remoção manual pelo painel) |
 
 O servidor **não apaga nada**: o módulo não tem operação de exclusão (há teste para isso) e a credencial não deve ter essa permissão.
 
@@ -242,11 +266,13 @@ Depois, suba o AGEMOB apontando `DATA_DIR` e `STORAGE_DIR` para o alvo, com `DOS
 | L2 | O banco comprimido e cada documento ficam inteiros em memória durante o envio (banco de 192 MB virou 34 MB comprimido; +121 MB de pico). | Envio multipart em streaming se o banco passar de ~1 GB. Monitorar `logs.db`. |
 | L3 | A execução horária confia em tamanho e mtime para arquivos inalterados. | Verificação completa diária (teste dedicado) |
 | L4 | A verificação Ed25519 e TSA não é refeita a cada backup. | A cadeia banco → `hashes.json` → componentes é conferida sempre. A verificação criptográfica completa roda na restauração, pelo próprio servidor (`/api/validar`). |
-| L5 | Um objeto de arquivo que já existe no bucket não é baixado de novo para conferência. | GCM e sha256 na restauração. Ensaios mensais. |
+| L5 | Um objeto de arquivo que já existe no bucket não é baixado de novo para conferência. | GCM e sha256 na restauração. Ensaios mensais. A proteção (D7) lê a trava de cada documento na virada do mês e detecta documento ausente/oculto. |
 | L6 | Durante a captura, as escritas esperam até 15 s no pior caso (drenagem). Na prática, só o tempo de copiar referências. | Medir na homologação com o volume real |
 | L7 | Uma concessão vazada adia backups por até 150 s (fechada sem resposta) ou 10 min (cliente conectado sem resposta). | Log de aviso e checagem de invariantes |
 | L8 | O SIGTERM real não foi exercitado (no Windows, `kill` encerra sem sinal). A lógica é testada com sinal simulado. | Testar um deploy no serviço de homologação do Render |
 | L9 | Sem a escrita condicional, a imutabilidade depende de HEAD antes do PUT (há um único escritor). | Com versionamento e Object Lock, uma sobrescrita não destrói a versão anterior. Ativar `BACKUP_S3_ESCRITA_CONDICIONAL` se o B2 suportar. |
+| L10 | No B2, `writeFiles` inclui **ocultar** arquivos (`b2_hide_file`). Uma chave de escrita vazada não apaga versões travadas, mas pode ocultá-las; o `restaurar.js` lista com `ListObjectsV2`, que não mostra ocultos. | As versões continuam no bucket e travadas. Recuperação: desfazer a ocultação com a chave mestra (painel) antes de restaurar. Monitorar a contagem de manifestos. |
+| L11 | A homologação (`scripts/backup/homologar-b2.js`) usa o prefixo `homologacao/<execução>/` com trava uniforme de 1 dia (inclusive nas extensões); não exercita no B2 real os prazos por série (3/35/84/1.826/30 dias). | O mapeamento prefixo → dias é coberto pelos testes automatizados; conferir no painel no primeiro backup do serviço de homologação. |
 
 ---
 
@@ -258,11 +284,14 @@ Depois, suba o AGEMOB apontando `DATA_DIR` e `STORAGE_DIR` para o alvo, com `DOS
    - região mais próxima disponível;
    - avaliar a transferência internacional na LGPD (jurídico).
 2. **Regras de ciclo de vida** por prefixo, conforme a seção 4.
-3. **Application key de escrita** (servidor):
-   - restrita ao bucket;
-   - capacidades: `listFiles`, `readFiles`, `writeFiles`;
-   - **sem** `deleteFiles`, `writeFileRetentions`, `writeFileLegalHolds`, `bypassGovernance` e `writeBucketRetentions`.
-4. **Application key de leitura** (restauração): restrita ao bucket, com `listFiles` e `readFiles`. Guardada no cofre e nunca no Render.
+3. **Application key de escrita** (servidor), criada pela API `b2_create_key` v4 (o painel só oferece modelos prontos, sem escolher capacidades):
+   - restrita ao bucket (`bucketIds` com um único ID), sem prefixo;
+   - capacidades (chave **v4**, a criar): `listBuckets`, `listFiles`, `readFiles`, `writeFiles`, **`writeFileRetentions`** e **`readFileRetentions`**;
+   - `listBuckets` é necessária no B2: sem ela, HEAD/GET de objeto inexistente respondem 403 "Cannot access bucket" em vez de 404, e o envio falha (comprovado com a chave v2; a v3 tem as 5 primeiras e funciona, mas não relê travas);
+   - `readFileRetentions` é necessária para **provar** a trava de cada documento (D7);
+   - **sem** `deleteFiles`, `bypassGovernance`, `writeFileLegalHolds`, `writeBucketRetentions`, `shareFiles`, `writeKeys` ou qualquer `*Buckets`;
+   - `writeFileRetentions` é **obrigatória**: o envio leva `ObjectLockMode` e `ObjectLockRetainUntilDate` por objeto, e o B2 exige essa capacidade para aplicar a retenção no upload. Ela não permite encurtar nem remover uma trava governance (isso exige `bypassGovernance`), e nenhuma trava compliance pode ser encurtada. Risco residual: com a chave vazada, alguém pode gravar lixo com trava longa → configurar **Caps & Alerts** de gasto no B2;
+4. **Application key de leitura** (restauração): restrita ao bucket, com `listBuckets`, `listFiles`, `readFiles` e `readFileRetentions`. Guardada no cofre e nunca no Render.
 5. **Chaves do backup:** gere conforme a seção 5.
 6. **Monitor de heartbeat** (por exemplo, Healthchecks.io): período 1 h, tolerância 2 h, e-mail de alerta.
 7. **Variáveis no serviço de HOMOLOGAÇÃO** (não em produção):
@@ -279,7 +308,12 @@ Depois, suba o AGEMOB apontando `DATA_DIR` e `STORAGE_DIR` para o alvo, com `DOS
 
 ### 9.1 Compatibilidade com o B2 (bucket de teste)
 
+Roteiro automatizado, só com dados fictícios e chaves descartáveis: `node scripts/backup/homologar-b2.js` (plano), `--ensaio-local` (sem rede) e `--enviar` (B2 real, credencial digitada sem eco, prefixo `homologacao/<execução>/`, GOVERNANCE 1 dia). Não apaga, não sobrescreve e não altera o bucket.
+
 - [ ] Envio, leitura, listagem paginada e HEAD funcionam com o endpoint real (SigV4 aceito).
+- [x] O B2 aceita `Content-MD5` e os cabeçalhos de Object Lock (homologado com a v3).
+- [x] `listBuckets` é necessária (sem ela, 403 em HEAD/GET de objeto inexistente; v3 com `listBuckets` responde 404).
+- [ ] Com a chave v4: `PutObjectRetention` (com `Content-MD5`, sem `x-amz-checksum-crc32`) e `GetObjectRetention` funcionam; a data estendida aparece no painel (`homologar-b2.js --enviar --verificar-retencao`).
 - [ ] O Object Lock é aplicado por objeto: a retenção aparece no painel com a data certa por prefixo.
 - [ ] A chave de escrita **não consegue** apagar, encurtar a retenção nem ignorar o modo governance (testar e registrar o erro).
 - [ ] A chave de leitura não consegue gravar.
@@ -298,6 +332,8 @@ Depois, suba o AGEMOB apontando `DATA_DIR` e `STORAGE_DIR` para o alvo, com `DOS
 - [ ] Seção 9 completa e registrada.
 - [ ] Chave privada e senha do backup em 2 cofres. Chave de índice e chave de leitura no cofre. Histórico de chaves públicas do Dossiê registrado.
 - [ ] Tempo de captura e memória medidos com volume realista no Render.
+- [ ] Chave v4 (com `readFileRetentions`) criada, verificada e homologada; `BACKUP_S3_VERIFICAR_RETENCAO=true`.
+- [ ] Prazos de retenção (`BACKUP_S3_LOCK_DIAS_*`) definidos com o jurídico **antes** da ativação: uma trava estendida não pode ser encurtada.
 - [ ] Alerta de falha recebido (heartbeat e e-mail) num teste provocado.
 - [ ] Revisão jurídica da retenção mensal (5 anos) e da transferência internacional (LGPD).
 - [ ] Retenção horária de 72 h confirmada (hoje provisória).

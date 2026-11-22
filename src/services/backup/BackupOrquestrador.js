@@ -14,6 +14,9 @@
  *  5. para cada arquivo novo/alterado (ou todos, na verificação diária):
  *     lê, confere com o stat da captura (arquivo instável → repete), confere
  *     o sha256 esperado, cifra e envia uma única vez (conteúdo endereçado);
+ *  6b. com Object Lock: estende (nunca reduz) e relê a trava de cada documento
+ *     citado até a data exigida por cada série; série sem proteção
+ *     confirmada não grava manifesto (alerta e nova tentativa) — BACKUP.md D7;
  *  6. cifra e envia a fotografia do banco e o manifesto de cada série
  *     (horário sempre; diário/semanal/mensal na primeira execução do período);
  *  7. confere cada envio relendo o objeto; só então grava o estado local.
@@ -130,12 +133,12 @@ function criarOrquestrador(opcoes) {
     try { return await destino.existe(chave); } catch (e) { throw erroDoDestino(e, 'destino_indisponivel'); }
   }
 
-  async function enviarConferido(chave, conteudoPlano, { comprimir = false, jaComprimido = false } = {}) {
+  async function enviarConferido(chave, conteudoPlano, { comprimir = false, jaComprimido = false, retencaoAte = null } = {}) {
     verificarAborto();
     const objeto = cifrar(conteudoPlano, chavePublica, chave, { comprimir, jaComprimido });
     let jaExistia = false;
     try {
-      await destino.colocar(chave, objeto);
+      await destino.colocar(chave, objeto, retencaoAte ? { retencaoAte } : undefined);
     } catch (e) {
       if (!(e && e.codigo === 'objeto_ja_existe')) throw erroDoDestino(e, 'envio_falhou');
       // Arquivo: conteúdo endereçado — o objeto existente tem o mesmo conteúdo.
@@ -170,6 +173,19 @@ function criarOrquestrador(opcoes) {
       gz.destroy();
       throw e;
     }
+  }
+
+  /** Executa fn sobre os itens com no máximo `limite` em paralelo; para no primeiro erro. */
+  async function emParalelo(itens, limite, fn) {
+    let i = 0, erro = null;
+    const trabalhador = async () => {
+      while (!erro && i < itens.length) {
+        const item = itens[i++];
+        try { await fn(item); } catch (e) { erro = erro || e; }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(limite, itens.length) }, trabalhador));
+    if (erro) throw erro;
   }
 
   async function notificarSemFalhar(evento) {
@@ -218,6 +234,24 @@ function criarOrquestrador(opcoes) {
     if (estado.series.mensal !== marcas.mes) series.push('mensal');
     const verificacaoCompleta = series.includes('diario') || !estado.arquivos;
 
+    // Proteção exigida por série (Object Lock): o manifesto da série S só vale
+    // se cada documento citado estiver travado até início + dias(S) + folga.
+    // Sem Object Lock no destino (disco local, desenvolvimento): não se aplica.
+    const ret = destino.retencao || null;
+    const retencoesAnteriores = (estado.retencoes && typeof estado.retencoes === 'object') ? estado.retencoes : {};
+    const DIA_MS = 86400000;
+    const exigida = {};
+    let exigidaMaxima = 0, alvoDocumentos = null;
+    if (ret) {
+      for (const s of series) {
+        exigida[s] = inicio.getTime() + ((ret.dias[s] || 0) + (ret.folgaDias || 0)) * DIA_MS;
+        exigidaMaxima = Math.max(exigidaMaxima, exigida[s]);
+      }
+      // Ao estender, vai pelo menos ao prazo de "arquivos" (agrupa: a série
+      // horária não reabre a trava de cada documento a toda hora).
+      alvoDocumentos = Math.max(exigidaMaxima, inicio.getTime() + ((ret.dias.arquivos || 0) + (ret.folgaDias || 0)) * DIA_MS);
+    }
+
     // 4. Dossiês
     const leituras = new Map();
     const chavesObservadas = new Map();
@@ -236,6 +270,7 @@ function criarOrquestrador(opcoes) {
     const arquivosEstado = {};
     const arquivosManifesto = [];
     let enviados = 0, lidos = 0, adiados = 0;
+    const enviadosAgora = new Set();   // documentos gravados nesta execução (trava a confirmar)
     const caminhos = [...inventario.arquivos.keys()].sort();
     for (const caminho of caminhos) {
       verificarAborto();
@@ -260,7 +295,10 @@ function criarOrquestrador(opcoes) {
         if (r.divergencia) { plano.divergencias.push(r.divergencia); divergente = true; }
         objeto = nomeObjetoArquivo(chaveIndice, sha);
         if (!(await existeNoDestino(objeto))) {
-          if (await enviarConferido(objeto, buf)) enviados++;
+          // Reenvio de um documento que sumiu do destino volta com a trava que
+          // ele já tinha (manifestos antigos dependem dela), nunca menos.
+          const retencaoAte = alvoDocumentos && new Date(Math.max(alvoDocumentos, Number(retencoesAnteriores[objeto]) || 0));
+          if (await enviarConferido(objeto, buf, { retencaoAte })) { enviados++; enviadosAgora.add(objeto); }
         }
       }
       // Arquivo divergente não entra no estado: será relido na próxima vez.
@@ -288,11 +326,68 @@ function criarOrquestrador(opcoes) {
 
     const situacao = plano.divergencias.length ? 'divergente' : (plano.pendencias.length ? 'com_pendencias' : 'integro');
 
-    // 7. banco + manifestos
+    // 6b. proteção dos documentos citados. Estende (nunca reduz) a trava de
+    // cada documento cuja proteção conhecida não cobre a série mais exigente
+    // desta execução; com verificação, a data vem RELIDA do destino.
+    const retencoes = {};            // objeto → trava confirmada (ms), só dos citados agora
+    const seriesProtegidas = [];
+    const seriesNaoProtegidas = [];  // { serie, objetos, codigos }
+    let retencoesEstendidas = 0;
+    if (ret) {
+      const objetosCitados = [...new Set(arquivosManifesto.map(a => a.objeto))];
+      const falhasRetencao = new Map();
+      const pendentes = [];
+      for (const o of objetosCitados) {
+        const conhecida = Number(retencoesAnteriores[o]) || 0;
+        // Recém-gravado: a trava pedida no envio também é relida e confirmada.
+        if (conhecida >= exigidaMaxima && !enviadosAgora.has(o)) retencoes[o] = conhecida; else pendentes.push(o);
+      }
+      await emParalelo(pendentes, 8, async (o) => {
+        verificarAborto();
+        try {
+          const r = await destino.garantirRetencao(o, new Date(alvoDocumentos));
+          retencoes[o] = r.ate.getTime();
+          if (r.alterado) retencoesEstendidas++;
+        } catch (e) {
+          if (e instanceof ErroBackup) throw e;
+          const codigo = (e && e.codigo) || 'retencao_falhou';
+          falhasRetencao.set(o, codigo);
+          // Trava já confirmada antes continua valendo (ex.: rede caiu agora),
+          // exceto se o objeto sumiu do destino: aí não protege nada.
+          if (retencoesAnteriores[o] && codigo !== 'objeto_inexistente') retencoes[o] = Number(retencoesAnteriores[o]);
+        }
+      });
+      for (const s of series) {
+        const faltando = objetosCitados.filter(o => !(retencoes[o] >= exigida[s]));
+        if (!faltando.length) { seriesProtegidas.push(s); continue; }
+        seriesNaoProtegidas.push({ serie: s, objetos: faltando.length, codigos: [...new Set(faltando.map(o => falhasRetencao.get(o) || 'retencao_insuficiente'))] });
+      }
+      // Documento ausente (ou oculto) no destino: sai do estado local para ser
+      // relido e reenviado na próxima execução.
+      // A trava que ele tinha fica registrada (sem valer como proteção agora):
+      // o reenvio volta com ela e é relido antes de proteger qualquer série.
+      const retencoesParaEstado = { ...retencoes };
+      for (const [o, codigo] of falhasRetencao) {
+        if (codigo !== 'objeto_inexistente') continue;
+        if (retencoesAnteriores[o]) retencoesParaEstado[o] = Number(retencoesAnteriores[o]);
+        for (const [caminho, info] of Object.entries(arquivosEstado)) if (info.objeto === o) delete arquivosEstado[caminho];
+      }
+      // Nenhuma série protegida: nada é gravado como backup concluído.
+      if (!seriesProtegidas.length) {
+        // Guarda o que foi aprendido (travas confirmadas, documentos a reenviar)
+        // sem marcar série nem sucesso.
+        gravarEstado({ ...estado, arquivos: arquivosEstado, retencoes: retencoesParaEstado });
+        throw new ErroBackup('retencao_insuficiente', seriesNaoProtegidas.flatMap(x => x.codigos).join(','));
+      }
+    } else {
+      seriesProtegidas.push(...series);
+    }
+
+    // 7. banco + manifestos — só das séries cuja proteção foi confirmada.
     const carimbo = inicio.toISOString().replace(/[:.]/g, '-');
     const nomeBase = `${carimbo}_${id}.agbk`;
     const chavesManifesto = [];
-    for (const serie of series) {
+    for (const serie of seriesProtegidas) {
       const chaveBanco = `${serie}/banco/${nomeBase}`;
       await enviarConferido(chaveBanco, banco.comprimido, { jaComprimido: true });
       const manifesto = {
@@ -307,6 +402,9 @@ function criarOrquestrador(opcoes) {
         ignorados: inventario.ignorados,
         pendencias: plano.pendencias,
         divergencias: plano.divergencias,
+        // Todos os documentos citados estão travados (Object Lock) até pelo
+        // menos `exigidaAte`; `verificada` = data relida do destino.
+        protecao: ret ? { modo: ret.modo, exigidaAte: new Date(exigida[serie]).toISOString(), verificada: !!ret.verificavel } : null,
         confianca: {
           chavesDossie: [...confiaveis.values()],
           chavesObservadasNosDossies: observadas,
@@ -324,22 +422,25 @@ function criarOrquestrador(opcoes) {
     }
 
     // 8. estado local — só depois de tudo enviado e conferido.
+    // Série não protegida não é marcada: a próxima execução tenta de novo.
     const novasSeries = { ...estado.series };
     if (situacao !== 'divergente') {
-      novasSeries.diario = marcas.dia; novasSeries.semanal = marcas.semana; novasSeries.mensal = marcas.mes;
+      if (seriesProtegidas.includes('diario')) novasSeries.diario = marcas.dia;
+      if (seriesProtegidas.includes('semanal')) novasSeries.semanal = marcas.semana;
+      if (seriesProtegidas.includes('mensal')) novasSeries.mensal = marcas.mes;
     }
     gravarEstado({
       versao: 1, ultimaExecucao: id, ultimoSucessoEm: relogio().toISOString(), situacao,
-      series: novasSeries, arquivos: arquivosEstado
+      series: novasSeries, arquivos: arquivosEstado, retencoes
     });
 
     return {
-      situacao, id, series, manifestos: chavesManifesto, verificacaoCompleta,
+      situacao, id, series: seriesProtegidas, seriesNaoProtegidas, manifestos: chavesManifesto, verificacaoCompleta,
       estatisticas: {
         colecoes: captura.colecoes.length,
         documentos: captura.colecoes.reduce((s, c) => s + c.docs.length, 0),
         bancoBytes: banco.bytes, bancoComprimidoBytes: banco.comprimido.length,
-        arquivos: arquivosManifesto.length, lidos, enviados, adiados,
+        arquivos: arquivosManifesto.length, lidos, enviados, adiados, retencoesEstendidas,
         pendencias: plano.pendencias.length, divergencias: plano.divergencias.length
       },
       pendencias: plano.pendencias, divergencias: plano.divergencias
@@ -356,6 +457,11 @@ function criarOrquestrador(opcoes) {
         ultimoResultado = r;
         if (r.situacao === 'divergente') {
           await notificarSemFalhar({ tipo: 'falha', codigo: 'integridade_divergente', estatisticas: r.estatisticas, divergencias: r.divergencias.map(d => d.codigo) });
+        } else if (r.seriesNaoProtegidas.length) {
+          // Parte das séries foi gravada, mas alguma não pôde ser protegida:
+          // é falha (alerta), mesmo com o backup horário concluído.
+          await notificarSemFalhar({ tipo: 'falha', codigo: 'retencao_insuficiente', estatisticas: r.estatisticas,
+            divergencias: r.seriesNaoProtegidas.map(x => `${x.serie}:${x.codigos.join('+')}`) });
         } else {
           await notificarSemFalhar({ tipo: 'sucesso', situacao: r.situacao, estatisticas: r.estatisticas, pendencias: r.pendencias.map(p => p.codigo) });
         }

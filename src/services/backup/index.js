@@ -51,9 +51,17 @@ function lerDestinoS3(env, producao) {
     if (bruto) retencaoDias[prefixo] = inteiro(bruto, 0, 1);
     if (retencaoDias[prefixo] > DIAS_MAXIMOS_RETENCAO) throw new ErroConfigBackup('retencao_excessiva');
   }
+  // Proteção dos documentos: a trava estendida é RELIDA do destino (chave com
+  // readFileRetentions). Em produção com Object Lock, obrigatório.
+  const verificarRetencao = v('BACKUP_S3_VERIFICAR_RETENCAO') === 'true';
+  if (producao && !verificarRetencao) throw new ErroConfigBackup('verificacao_de_retencao_obrigatoria_em_producao');
+  const folgaBruta = v('BACKUP_S3_LOCK_FOLGA_DIAS');
+  const folgaDias = folgaBruta ? inteiro(folgaBruta, 2, 0) : 2;
+  if (folgaDias > 30) throw new ErroConfigBackup('BACKUP_S3_LOCK_FOLGA_DIAS_invalida');
   return criarDestinoS3({
     endpoint, regiao: v('BACKUP_S3_REGIAO'), bucket: v('BACKUP_S3_BUCKET'),
     chaveId: v('BACKUP_S3_CHAVE_ID'), segredo: v('BACKUP_S3_SEGREDO'),
+    verificarRetencao, folgaDias,
     objectLock: lock && lock !== 'DESLIGADO' ? lock : null, retencaoDias,
     escritaCondicional: v('BACKUP_S3_ESCRITA_CONDICIONAL') === 'true',
     checksumSha256: v('BACKUP_S3_CHECKSUM_SHA256') === 'true'
