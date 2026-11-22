@@ -2489,6 +2489,103 @@ async function buscarCEPAdmin(){
   }catch(e){showToast('Erro ao buscar CEP.','error');}
 }
 
+/* ══ Editar cliente (Super Admin) — M11 ══
+ * Usa as rotas existentes: PATCH /api/admin/imobiliarias/:id (dados, situação,
+ * plano, senha do titular) e PATCH /api/admin/subscriptions/:id/limite (limite,
+ * aplicado à imobiliária e à assinatura vigente). O formulário envia SÓ o que
+ * mudou em relação ao que foi carregado; o servidor mescla responsável e endereço
+ * por subcampo. Campos não alterados nunca são enviados (nem apagados). */
+let _edtOriginal = null;
+const EDT_TEXTO = { edt_nome:'nome', edt_fantasia:'nomeFantasia', edt_cnpj:'cnpj', edt_creci:'creci', edt_cpf:'cpf', edt_tel:'telefone', edt_zap:'whatsapp', edt_email:'email' };
+const EDT_ENDERECO = { edt_logradouro:'logradouro', edt_numero:'numero', edt_complemento:'complemento', edt_bairro:'bairro', edt_cep:'cep', edt_cidade:'cidade', edt_estado:'estado' };
+
+function edtTrocaAba(aba){
+  ['dados','acesso','plano'].forEach(a=>{
+    document.getElementById('edt-aba-'+a).classList.toggle('hidden', a!==aba);
+    document.getElementById('edt-tab-'+a).classList.toggle('on', a===aba);
+  });
+}
+
+async function abrirEditarCliente(id, tipo){
+  try{
+    const [lista, planos] = await Promise.all([
+      fetch('/api/admin/imobiliarias',{headers:Auth.headers()}).then(r=>{ if(!r.ok) throw new Error('Falha ao carregar o cliente.'); return r.json(); }),
+      fetch('/api/admin/planos',{headers:Auth.headers()}).then(r=>r.ok?r.json():[])
+    ]);
+    const c = (Array.isArray(lista)?lista:[]).find(x=>x._id===id);
+    if(!c) throw new Error('Cliente não encontrado.');
+    _edtOriginal = c;
+    document.getElementById('edt_id').value = c._id;
+    document.getElementById('edt_tipo').value = c.tipoCliente || tipo || 'imobiliaria';
+    const v = (x)=> (x===undefined||x===null) ? '' : String(x);
+    Object.entries(EDT_TEXTO).forEach(([el,campo])=>{ document.getElementById(el).value = v(c[campo]); });
+    document.getElementById('edt_responsavel').value = v(c.responsavel && c.responsavel.nome);
+    const end = c.endereco || {};
+    Object.entries(EDT_ENDERECO).forEach(([el,campo])=>{ document.getElementById(el).value = v(end[campo]); });
+    document.getElementById('edt_status').value = ['ativo','suspenso','inativo'].includes(c.status) ? c.status : 'ativo';
+    document.getElementById('edt_senha').value = '';
+    const sel = document.getElementById('edt_planoId');
+    sel.innerHTML = '';
+    (Array.isArray(planos)?planos:[]).filter(p=>p.ativo || p._id===c.planoId).forEach(p=>{
+      const o = document.createElement('option'); o.value = p._id;
+      o.textContent = p.nome + (p.ativo ? '' : ' (inativo)');
+      sel.appendChild(o);
+    });
+    sel.value = c.planoId || '';
+    document.getElementById('edt_limite').value = Number.isInteger(c.limiteAutorizacoes) ? c.limiteAutorizacoes : '';
+    edtTrocaAba('dados');
+    document.getElementById('modalEditarCliente').classList.add('open');
+  }catch(e){ showToast('Erro: '+e.message,'error'); }
+}
+
+async function salvarEdicaoCliente(){
+  const c = _edtOriginal; if(!c) return;
+  const id = document.getElementById('edt_id').value;
+  const val = (el)=> document.getElementById(el).value.trim();
+  const orig = (x)=> (x===undefined||x===null) ? '' : String(x).trim();
+  const nome = val('edt_nome');
+  if(!nome){ showToast('Nome é obrigatório.','error'); edtTrocaAba('dados'); document.getElementById('edt_nome').focus(); return; }
+  const email = val('edt_email');
+  if(email && email !== orig(c.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ showToast('E-mail inválido.','error'); edtTrocaAba('dados'); return; }
+  const senha = document.getElementById('edt_senha').value;
+  if(senha && senha.length < 6){ showToast('A nova senha deve ter pelo menos 6 caracteres.','error'); edtTrocaAba('acesso'); return; }
+  const limiteTxt = val('edt_limite');
+  const limite = limiteTxt === '' ? null : Number(limiteTxt);
+  if(limiteTxt !== '' && (!Number.isInteger(limite) || limite < -1)){ showToast('Limite inválido (use -1 para ilimitado).','error'); edtTrocaAba('plano'); return; }
+
+  // Só o que mudou (nome sempre vai: é exigido pela rota).
+  const corpo = { nome };
+  Object.entries(EDT_TEXTO).forEach(([el,campo])=>{
+    if(campo==='nome') return;
+    if(val(el) !== orig(c[campo])) corpo[campo] = val(el);
+  });
+  if(val('edt_responsavel') !== orig(c.responsavel && c.responsavel.nome)) corpo.responsavel = { nome: val('edt_responsavel') };
+  const endOrig = c.endereco || {}, end = {};
+  Object.entries(EDT_ENDERECO).forEach(([el,campo])=>{ if(val(el) !== orig(endOrig[campo])) end[campo] = val(el); });
+  if(Object.keys(end).length) corpo.endereco = end;
+  const status = document.getElementById('edt_status').value;
+  const statusOrig = ['ativo','suspenso','inativo'].includes(c.status) ? c.status : 'ativo';
+  if(status !== statusOrig) corpo.status = status;
+  const planoId = document.getElementById('edt_planoId').value;
+  if(planoId && planoId !== (c.planoId||'')) corpo.planoId = planoId;
+  if(senha) corpo.novaSenha = senha;
+  const mudouLimite = limiteTxt !== '' && limite !== c.limiteAutorizacoes;
+
+  try{
+    const r = await fetch(`/api/admin/imobiliarias/${encodeURIComponent(id)}`,{method:'PATCH',headers:Auth.headers(),body:JSON.stringify(corpo)});
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(d.erro || 'Falha ao salvar.');
+    if(mudouLimite){
+      const r2 = await fetch(`/api/admin/subscriptions/${encodeURIComponent(id)}/limite`,{method:'PATCH',headers:Auth.headers(),body:JSON.stringify({limite})});
+      if(!r2.ok) throw new Error(((await r2.json().catch(()=>({}))).erro) || 'Dados salvos, mas o limite não foi atualizado.');
+    }
+    document.getElementById('modalEditarCliente').classList.remove('open');
+    _edtOriginal = null;
+    showToast('Cliente atualizado! ✓','success');
+    if(typeof carregarSubscriptions==='function') carregarSubscriptions();
+  }catch(e){ showToast('Erro: '+e.message,'error'); }
+}
+
 function setTipoCliente(tipo){
   _saTipoCliente=tipo;
   document.getElementById('tc_imob').classList.toggle('sel',tipo==='imobiliaria');

@@ -562,6 +562,11 @@ app.post('/api/admin/imobiliarias', authMiddleware(['super_admin']), async (req,
     const slug = nome.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
                + '-' + Date.now().toString(36);
 
+    // E-mail de acesso do titular: único entre os usuários (antes não era
+    // verificado aqui) — verificação e criação sob a trava do e-mail.
+    const loginEmail = String(adminEmail).toLowerCase().trim();
+    const resultadoCriacao = await comTravaEmail(loginEmail, async () => {
+    if (await db.usuarios.findOne({ email: loginEmail })) return { duplicado: true };
     const imob = await db.imobiliarias.insert({
       tipoCliente:    tipoCliente || 'imobiliaria',
       nome, razaoSocial: razaoSocial || nome, nomeFantasia: nomeFantasia || nome,
@@ -579,13 +584,23 @@ app.post('/api/admin/imobiliarias', authMiddleware(['super_admin']), async (req,
       atualizadoEm: new Date().toISOString()
     });
 
-    const hash = await bcrypt.hash(adminSenha, 10);
-    await db.usuarios.insert({
-      nome: adminNome || nome, email: adminEmail.toLowerCase().trim(),
-      senha: hash, role: 'admin',
-      imobiliariaId: imob._id, imobiliariaSlug: slug,
-      ativo: true, criadoEm: new Date().toISOString()
+    try {
+      const hash = await bcrypt.hash(adminSenha, 10);
+      await db.usuarios.insert({
+        nome: adminNome || nome, email: loginEmail,
+        senha: hash, role: 'admin',
+        imobiliariaId: imob._id, imobiliariaSlug: slug,
+        ativo: true, criadoEm: new Date().toISOString()
+      });
+    } catch (e) {
+      // Sem usuário, o tenant não fica órfão.
+      try { await db.imobiliarias.remove({ _id: imob._id }); } catch (_) {}
+      throw e;
+    }
+    return { imob };
     });
+    if (resultadoCriacao.duplicado) return res.status(422).json({ erro: 'E-mail de acesso já cadastrado.' });
+    const imob = resultadoCriacao.imob;
 
     await log('admin', `Cliente criado: ${nome} (${tipoCliente||'imobiliaria'})`);
     res.json({ ok: true, imobiliaria: imob });
@@ -594,13 +609,38 @@ app.post('/api/admin/imobiliarias', authMiddleware(['super_admin']), async (req,
   }
 });
 
-// Editar imobiliária
+// Atualização parcial segura (M11): só entram no $set os campos presentes no
+// corpo e diferentes de undefined. Campo ausente nunca é apagado nem zerado.
+function camposInformados(corpo, campos) {
+  const out = {};
+  if (!corpo || typeof corpo !== 'object') return out;
+  for (const c of campos) {
+    if (Object.prototype.hasOwnProperty.call(corpo, c) && corpo[c] !== undefined) out[c] = corpo[c];
+  }
+  return out;
+}
+// Objetos aninhados (responsavel, endereco): mescla subcampo a subcampo
+// ("responsavel.nome"), preservando os subcampos não enviados.
+function mesclarSubcampos(upd, campo) {
+  const v = upd[campo];
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    delete upd[campo];
+    for (const [k, valor] of Object.entries(v)) {
+      if (/^[A-Za-z0-9_]{1,40}$/.test(k) && valor !== undefined) upd[`${campo}.${k}`] = valor;
+    }
+  }
+}
+
+// Editar imobiliária (contrato mantido: nome, cnpj, email, endereco, corPrimaria, plano, ativo)
 app.put('/api/admin/imobiliarias/:id', authMiddleware(['super_admin']), async (req, res) => {
   try {
-    const { nome, cnpj, email, endereco, corPrimaria, plano, ativo } = req.body;
-    await db.imobiliarias.update({ _id: req.params.id }, {
-      $set: { nome, cnpj, email, endereco, corPrimaria, plano, ativo, atualizadoEm: new Date().toISOString() }
-    });
+    const upd = camposInformados(req.body, ['nome', 'cnpj', 'email', 'endereco', 'corPrimaria', 'plano', 'ativo']);
+    if ('nome' in upd && !String(upd.nome || '').trim()) return res.status(422).json({ erro: 'Nome é obrigatório.' });
+    if (!Object.keys(upd).length) return res.status(422).json({ erro: 'Nenhum campo para atualizar.' });
+    mesclarSubcampos(upd, 'endereco');
+    upd.atualizadoEm = new Date().toISOString();
+    const n = await db.imobiliarias.update({ _id: req.params.id }, { $set: upd });
+    if (!n) return res.status(404).json({ erro: 'Imobiliária não encontrada.' });
     res.json({ ok: true });
   } catch(e) {
     res.status(500).json({ erro: 'Falha ao atualizar.' });
@@ -610,14 +650,21 @@ app.put('/api/admin/imobiliarias/:id', authMiddleware(['super_admin']), async (r
 // PATCH completo para edição pelo Super Admin (todos os campos)
 app.patch('/api/admin/imobiliarias/:id', authMiddleware(['super_admin']), async (req, res) => {
   try {
-    const { nome, nomeFantasia, cnpj, creci, cpf, telefone, whatsapp, email,
-            responsavel, endereco, status, planoId, limiteAutorizacoes, novaSenha } = req.body;
+    const { nome, status, planoId, limiteAutorizacoes, novaSenha } = req.body;
     if (!nome) return res.status(422).json({ erro: 'Nome é obrigatório.' });
 
-    const upd = {
-      nome, nomeFantasia, cnpj, creci, cpf, telefone, whatsapp, email,
-      responsavel, endereco, atualizadoEm: new Date().toISOString()
-    };
+    // Só os campos enviados; responsavel/endereco mesclados por subcampo.
+    const upd = camposInformados(req.body, ['nome', 'nomeFantasia', 'cnpj', 'creci', 'cpf', 'telefone', 'whatsapp', 'email', 'responsavel', 'endereco']);
+    mesclarSubcampos(upd, 'responsavel');
+    mesclarSubcampos(upd, 'endereco');
+    upd.atualizadoEm = new Date().toISOString();
+    if (!(await db.imobiliarias.findOne({ _id: req.params.id }))) return res.status(404).json({ erro: 'Imobiliária não encontrada.' });
+    // Mesma regra de duplicidade do cadastro pelo Super Admin, excluindo o próprio cliente.
+    for (const [campo, rotulo] of [['cnpj', 'CNPJ'], ['cpf', 'CPF'], ['creci', 'CRECI']]) {
+      if (typeof upd[campo] === 'string' && upd[campo].trim()) {
+        if (await db.imobiliarias.findOne({ [campo]: upd[campo], _id: { $ne: req.params.id } })) return res.status(422).json({ erro: `${rotulo} já cadastrado.` });
+      }
+    }
     if (status !== undefined) {
       const statusAdm = statusAdministrativoEntrada(status);
       if (!statusAdm) return res.status(422).json({ erro: 'Status inválido.' });
@@ -1092,24 +1139,21 @@ app.put('/api/admin/planos/:id', authMiddleware(['super_admin']), async (req, re
   try {
     const { nome, limite, valorMensal, maxUsuarios, ativo } = req.body;
     if (!nome || limite === undefined) return res.status(422).json({ erro: 'Nome e limite são obrigatórios.' });
-    const update = {
-      nome,
-      limite:       parseInt(limite),
-      valorMensal:  parseFloat(valorMensal || 0),
-      maxUsuarios:  parseInt(maxUsuarios  || 1),
-      ativo:        ativo !== undefined ? ativo : true,
-      atualizadoEm: new Date().toISOString()
-    };
+    // Atualização parcial segura: preço, usuários e ativo só mudam se enviados
+    // (antes, a ausência zerava o preço, voltava usuários a 1 e reativava o plano).
+    // Quando enviados, a conversão é a mesma de antes. O painel envia todos.
+    if (!(await db.planos.findOne({ _id: req.params.id }))) return res.status(404).json({ erro: 'Plano não encontrado.' });
+    const update = { nome, limite: parseInt(limite), atualizadoEm: new Date().toISOString() };
+    if (valorMensal !== undefined) update.valorMensal = parseFloat(valorMensal || 0);
+    if (maxUsuarios !== undefined) update.maxUsuarios = parseInt(maxUsuarios || 1);
+    if (ativo !== undefined) update.ativo = ativo;
     await db.planos.update({ _id: req.params.id }, { $set: update });
     // Propagar preço/limite atualizado para todas as subscriptions com esse plano
     const subs = (await db.subscriptions.find({ planoId: req.params.id })).filter(ehAssinaturaVigente);
     for (const sub of subs) {
-      await db.subscriptions.update({ _id: sub._id }, { $set: {
-        planoNome:          nome,
-        valorMensal:        parseFloat(valorMensal || 0),
-        limiteAutorizacoes: parseInt(limite),
-        atualizadoEm:       new Date().toISOString()
-      }});
+      const updSub = { planoNome: nome, limiteAutorizacoes: parseInt(limite), atualizadoEm: new Date().toISOString() };
+      if (valorMensal !== undefined) updSub.valorMensal = parseFloat(valorMensal || 0);
+      await db.subscriptions.update({ _id: sub._id }, { $set: updSub });
       await db.imobiliarias.update({ _id: sub.imobiliariaId }, { $set: {
         planoNome:          nome,
         limiteAutorizacoes: parseInt(limite),
@@ -1158,9 +1202,22 @@ app.post('/api/admin/pacotes', authMiddleware(['super_admin']), async (req, res)
 });
 
 app.put('/api/admin/pacotes/:id', authMiddleware(['super_admin']), async (req, res) => {
-  const { nome, quantidade, valor, ativo } = req.body;
-  await db.pacotes.update({ _id: req.params.id }, { $set: { nome, quantidade: parseInt(quantidade), valor: parseFloat(valor||0), ativo, atualizadoEm: new Date().toISOString() } });
-  res.json({ ok: true });
+  try {
+    // Atualização parcial segura: campo ausente não vira undefined/NaN.
+    const { nome, quantidade, valor, ativo } = req.body || {};
+    const upd = { atualizadoEm: new Date().toISOString() };
+    if (nome !== undefined) upd.nome = nome;
+    if (quantidade !== undefined) {
+      const q = parseInt(quantidade);
+      if (!Number.isInteger(q) || q <= 0) return res.status(422).json({ erro: 'Quantidade inválida.' });
+      upd.quantidade = q;
+    }
+    if (valor !== undefined) upd.valor = parseFloat(valor || 0);
+    if (ativo !== undefined) upd.ativo = ativo;
+    const n = await db.pacotes.update({ _id: req.params.id }, { $set: upd });
+    if (!n) return res.status(404).json({ erro: 'Pacote não encontrado.' });
+    res.json({ ok: true });
+  } catch(e) { res.status(500).json({ erro: 'Falha ao atualizar.' }); }
 });
 
 app.delete('/api/admin/pacotes/:id', authMiddleware(['super_admin']), async (req, res) => {
