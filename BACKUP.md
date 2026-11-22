@@ -128,7 +128,7 @@ Dependência: `@aws-sdk/client-s3@3.1161.0` (fixada, sem `^`), autorizada na Eta
 
 ### D7 — Proteção dos documentos citados pelos backups (Etapa 4E)
 
-**Problema:** cada documento vai uma única vez para `arquivos/` (nome = conteúdo) e recebia trava de 30 dias só no envio, mas todo manifesto cita **todos** os documentos e fica guardado por 3, 35, 84 ou 1.826 dias. Depois de 30 dias, quem controlasse a conta poderia apagar um documento e deixar backups preservados irrestauráveis.
+**Problema:** cada documento vai uma única vez para `arquivos/` (nome = conteúdo) e recebia trava de 30 dias só no envio, mas todo manifesto cita **todos** os documentos e fica guardado por 3, 35, 84 ou 365 dias (política provisória). Depois de 30 dias, quem controlasse a conta poderia apagar um documento e deixar backups preservados irrestauráveis.
 
 **Regra:** o manifesto da série S de uma execução iniciada em T só é gravado se **todo** documento citado estiver travado até pelo menos **T + dias(S) + folga** (folga padrão 2 dias).
 
@@ -138,7 +138,7 @@ Dependência: `@aws-sdk/client-s3@3.1161.0` (fixada, sem `^`), autorizada na Eta
 | D7.2 | **Nunca reduz:** só pede data maior que a atual; mantém o modo do objeto; nunca envia bypass de governance (a chave também não tem `bypassGovernance`). Sem leitura, o provedor recusa o pedido menor e nada é gravado sem proteção. | retenção: nunca reduz… / (destino) estende sem reduzir… |
 | D7.3 | **Falha não vira backup válido:** série sem proteção confirmada não grava manifesto nem é marcada no estado (tenta de novo na próxima execução) e gera alerta `retencao_insuficiente` (`serie:codigo`). Se nenhuma série ficar protegida, a execução falha. | retenção: falha ao estender… |
 | D7.4 | **Documento ausente/oculto no destino:** sai do estado local, é relido e reenviado com a trava que já tinha (nunca menos); na verificação diária o reenvio acontece na mesma execução. | retenção: documento oculto… |
-| D7.5 | **Prazo só do necessário:** documento que deixa de ser citado não é mais estendido (a trava termina ~5 anos após o último mensal que o citou). Ao estender, vai ao menos até o prazo de `arquivos` (30 dias), para a série horária não reabrir a trava a toda hora. | retenção: restaurações das 4 séries… |
+| D7.5 | **Prazo só do necessário:** documento que deixa de ser citado não é mais estendido (a trava termina ~367 dias — 365 + 2 de folga — após o último mensal que o citou). Ao estender, vai ao menos até o prazo de `arquivos` (30 dias), para a série horária não reabrir a trava a toda hora. | retenção: restaurações das 4 séries… |
 | D7.6 | `PutObjectRetention` exige checksum: o `x-amz-checksum-crc32` que o SDK enviaria é trocado por `Content-MD5` (aceito pelo B2 também com Object Lock). | (destino) … Content-MD5 |
 | D7.7 | Manifesto registra `protecao: { modo, exigidaAte, verificada }`. | retenção: cada manifesto só é gravado… |
 | D7.8 | Interrupção (SIGTERM) durante a extensão não altera o estado; a execução seguinte conclui. | retenção: interrupção durante a extensão… |
@@ -169,7 +169,7 @@ Dependência: `@aws-sdk/client-s3@3.1161.0` (fixada, sem `^`), autorizada na Eta
 | `BACKUP_S3_CHAVE_ID` | s3 | keyID da application key do B2 |
 | `BACKUP_S3_SEGREDO` | s3 | applicationKey (segredo) |
 | `BACKUP_S3_OBJECT_LOCK` | s3 (produção) | `GOVERNANCE` ou `COMPLIANCE`. **Obrigatório em produção.** |
-| `BACKUP_S3_LOCK_DIAS_{HORARIO,DIARIO,SEMANAL,MENSAL,ARQUIVOS}` | — | Retenção por prefixo. Padrão 3 / 35 / 84 / 1826 / 30. Máximo 3653. Os prazos das séries também definem até quando os documentos citados ficam travados (D7); `ARQUIVOS` é a trava mínima de um documento. **Uma trava pode ser estendida depois, nunca encurtada: comece com prazos curtos.** |
+| `BACKUP_S3_LOCK_DIAS_{HORARIO,DIARIO,SEMANAL,MENSAL,ARQUIVOS}` | — | Retenção por prefixo. Padrão 3 / 35 / 84 / **365** / 30 (política provisória, seção 4.1). Máximo 3653. Prazo maior só por variável e com aval jurídico. Os prazos das séries também definem até quando os documentos citados ficam travados (D7); `ARQUIVOS` é a trava mínima de um documento. **Uma trava pode ser estendida depois, nunca encurtada: comece com prazos curtos.** |
 | `BACKUP_S3_VERIFICAR_RETENCAO` | s3 (produção) | `true` relê a trava de cada documento depois de estendê-la (exige `readFileRetentions` na chave). **Obrigatório em produção.** |
 | `BACKUP_S3_LOCK_FOLGA_DIAS` | — | Margem somada ao prazo de cada série na proteção dos documentos. Padrão 2, máximo 30. |
 | `BACKUP_S3_ESCRITA_CONDICIONAL` | — | `true` envia `If-None-Match: *` (ativar só se a homologação provar o suporte no B2) |
@@ -197,11 +197,26 @@ diario/…  semanal/…  mensal/…          mesma estrutura, 1ª execução do 
 | `horario/` | 3 dias | ocultar após 3 dias, apagar ocultos após 1 dia |
 | `diario/` | 35 dias | ocultar após 35 dias, apagar ocultos após 1 dia |
 | `semanal/` | 84 dias | ocultar após 84 dias, apagar ocultos após 1 dia |
-| `mensal/` | 1.826 dias (5 anos, sujeito ao jurídico) | ocultar após 1.826 dias, apagar ocultos após 1 dia |
+| `mensal/` | 365 dias (provisório, seção 4.1) | ocultar após **365** dias, apagar ocultos após 1 dia (**a regra hoje configurada no B2 é 1.826: ajustar antes da ativação**) |
 | `arquivos/` | 30 dias no envio; **estendida** até a data exigida pelos manifestos que citam o documento (D7) | **nenhuma** (documentos permanecem) |
 | `homologacao/` | 1 dia (só testes) | **nenhuma** (remoção manual pelo painel) |
 
 O servidor **não apaga nada**: o módulo não tem operação de exclusão (há teste para isso) e a credencial não deve ter essa permissão.
+
+### 4.1 Política de retenção provisória (aprovada em 2026-11-22)
+
+| Série | Trava (Object Lock, GOVERNANCE) | Armazenamento (regra de ciclo de vida) |
+|---|---|---|
+| horário | 3 dias | 3 dias + 1 para apagar ocultos |
+| diário | 35 dias | 35 dias + 1 |
+| semanal | 84 dias | 84 dias + 1 |
+| mensal | **365 dias** | **365 dias + 1** |
+| documentos (`arquivos/`) | até o prazo da série mais longa que os cita + 2 dias de folga (até ~367 dias após o último mensal que os citou) | sem regra: permanecem até uma limpeza controlada futura (a definir) |
+
+- **Trava ≠ armazenamento:** a trava é o mínimo em que nada pode ser apagado; quem apaga são as regras de ciclo de vida (séries) ou uma limpeza manual (documentos).
+- **5 anos não é presumido como exigência legal.** Prazos maiores dependem de parecer jurídico/LGPD e entram por `BACKUP_S3_LOCK_DIAS_*`; aumentar vale para os próximos backups e a proteção estende os documentos no mensal seguinte. Reduzir vale só para os próximos backups: travas já aplicadas não encurtam (sem a Master Key).
+- **Registro excluído no AGEMOB** continua nas cópias do banco até a mais longa expirar (~12 meses). **Documento excluído** deixa de ser estendido; o objeto só sai do bucket por limpeza controlada.
+- O padrão do código é o da tabela: a ausência de variável **nunca** aplica 1.826 dias (teste "retenção padrão").
 
 ---
 
@@ -272,7 +287,7 @@ Depois, suba o AGEMOB apontando `DATA_DIR` e `STORAGE_DIR` para o alvo, com `DOS
 | L8 | O SIGTERM real não foi exercitado (no Windows, `kill` encerra sem sinal). A lógica é testada com sinal simulado. | Testar um deploy no serviço de homologação do Render |
 | L9 | Sem a escrita condicional, a imutabilidade depende de HEAD antes do PUT (há um único escritor). | Com versionamento e Object Lock, uma sobrescrita não destrói a versão anterior. Ativar `BACKUP_S3_ESCRITA_CONDICIONAL` se o B2 suportar. |
 | L10 | No B2, `writeFiles` inclui **ocultar** arquivos (`b2_hide_file`). Uma chave de escrita vazada não apaga versões travadas, mas pode ocultá-las; o `restaurar.js` lista com `ListObjectsV2`, que não mostra ocultos. | As versões continuam no bucket e travadas. Recuperação: desfazer a ocultação com a chave mestra (painel) antes de restaurar. Monitorar a contagem de manifestos. |
-| L11 | A homologação (`scripts/backup/homologar-b2.js`) usa o prefixo `homologacao/<execução>/` com trava uniforme de 1 dia (inclusive nas extensões); não exercita no B2 real os prazos por série (3/35/84/1.826/30 dias). | O mapeamento prefixo → dias é coberto pelos testes automatizados; conferir no painel no primeiro backup do serviço de homologação. |
+| L11 | A homologação (`scripts/backup/homologar-b2.js`) usa o prefixo `homologacao/<execução>/` com trava uniforme de 1 dia (inclusive nas extensões); não exercita no B2 real os prazos por série (3/35/84/365/30 dias). | O mapeamento prefixo → dias é coberto pelos testes automatizados; conferir no painel no primeiro backup do serviço de homologação. |
 
 ---
 
@@ -335,7 +350,8 @@ Roteiro automatizado, só com dados fictícios e chaves descartáveis: `node scr
 - [ ] Chave v4 (com `readFileRetentions`) criada, verificada e homologada; `BACKUP_S3_VERIFICAR_RETENCAO=true`.
 - [ ] Prazos de retenção (`BACKUP_S3_LOCK_DIAS_*`) definidos com o jurídico **antes** da ativação: uma trava estendida não pode ser encurtada.
 - [ ] Alerta de falha recebido (heartbeat e e-mail) num teste provocado.
-- [ ] Revisão jurídica da retenção mensal (5 anos) e da transferência internacional (LGPD).
+- [ ] Revisão jurídica e de LGPD: prazo dos backups com dados pessoais (provisório: mensal 12 meses), eliminação diferida para pedidos de titulares, limpeza futura de `arquivos/` não citados e transferência internacional (bucket nos EUA).
+- [ ] Regra de ciclo de vida do `mensal/` no Backblaze ajustada para 365 dias (+1 dia para apagar ocultos).
 - [ ] Retenção horária de 72 h confirmada (hoje provisória).
 - [ ] Snapshots do Render continuam ativos.
 - [ ] Autorização explícita para o deploy com `BACKUP_ATIVO=true` em produção.

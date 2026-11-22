@@ -14,10 +14,10 @@ const http = require('http');
 const { EventEmitter } = require('events');
 const express = require('express');
 
-const { criarDestinoS3, classificarErro } = require('../src/services/backup/BackupDestinoS3');
+const { criarDestinoS3, classificarErro, RETENCAO_PADRAO_DIAS } = require('../src/services/backup/BackupDestinoS3');
 const { criarOperacoesCriticas } = require('../src/services/backup/OperacoesCriticas');
 const { listarManifestos } = require('../src/services/backup/BackupRestauracao');
-const { configurarBackup } = require('../src/services/backup');
+const { configurarBackup, lerConfiguracao } = require('../src/services/backup');
 const cripto = require('../src/services/backup/BackupCripto');
 const { criarSimuladorS3 } = require('./apoio/simulador-s3');
 const { PAR, CHAVE_PUBLICA, CHAVE_PRIVADA, ED_PEM, ED_KEYID, esperar, ate, ambiente, assinarFicticia } = require('./apoio/backup-ficticio');
@@ -54,7 +54,7 @@ test('S3: gravar, ler, existir, listar paginado; Content-MD5 e Object Lock por p
   assert.equal(sim.objetos.get('horario/banco/a.agbk').lock.modo, 'GOVERNANCE');
   assert.equal(dias('horario/banco/a.agbk'), 3);
   assert.equal(dias('diario/manifestos/d.agbk'), 35);
-  assert.equal(dias('mensal/banco/b.agbk'), 1826);
+  assert.equal(dias('mensal/banco/b.agbk'), 365, 'mensal: padrão de 12 meses');
   assert.equal(dias('arquivos/c.agbk'), 30);
   assert.ok([...sim.objetos.values()].every(o => o.md5Recebido), 'Content-MD5 em todo envio');
   await assert.rejects(d.colocar('arquivos/c.agbk', Buffer.from('outro')), { codigo: 'objeto_ja_existe' });
@@ -357,6 +357,23 @@ test('SIGTERM: espera a operação em andamento, recusa novas com 503 e sempre e
   b2.operacoes.executar('presa', () => new Promise(() => {}));
   p2.emit('SIGINT');
   await ate(() => s2.length > 0, 2000);
+});
+
+test('retenção padrão: política provisória (3/35/84/365/30); sem variável, nunca 1.826 dias', () => {
+  assert.deepEqual(RETENCAO_PADRAO_DIAS, { horario: 3, diario: 35, semanal: 84, mensal: 365, arquivos: 30 });
+  // Configuração de produção completa, SEM nenhuma BACKUP_S3_LOCK_DIAS_*: vale o padrão.
+  const env = {
+    NODE_ENV: 'production', BACKUP_DESTINO: 's3', BACKUP_S3_ENDPOINT: 'https://s3.us-east-005.backblazeb2.com',
+    BACKUP_S3_REGIAO: 'us-east-005', BACKUP_S3_BUCKET: 'bucket-ficticio', BACKUP_S3_CHAVE_ID: 'id-ficticio', BACKUP_S3_SEGREDO: 'segredo-ficticio',
+    BACKUP_S3_OBJECT_LOCK: 'GOVERNANCE', BACKUP_S3_VERIFICAR_RETENCAO: 'true',
+    BACKUP_CHAVE_PUBLICA: PAR.chavePublicaPem, BACKUP_CHAVE_INDICE: 'ab'.repeat(32)
+  };
+  const ret = lerConfiguracao(env, { storageBase: 'storage-ficticio' }).destino.retencao;
+  assert.deepEqual(ret.dias, { horario: 3, diario: 35, semanal: 84, mensal: 365, arquivos: 30 });
+  assert.deepEqual([ret.modo, ret.folgaDias, ret.verificavel], ['GOVERNANCE', 2, true]);
+  assert.ok(!Object.values(ret.dias).includes(1826), 'nenhum prazo de 5 anos por padrão');
+  // Prazo maior só por decisão explícita (variável), limitado a 3653 dias.
+  assert.equal(lerConfiguracao({ ...env, BACKUP_S3_LOCK_DIAS_MENSAL: '730' }, { storageBase: 'x' }).destino.retencao.dias.mensal, 730);
 });
 
 test('desligado por padrão: nenhum middleware ativo, nenhum sinal instalado', () => {

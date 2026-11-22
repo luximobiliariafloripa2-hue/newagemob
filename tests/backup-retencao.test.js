@@ -84,7 +84,7 @@ test('retenção: cada manifesto só é gravado com todos os documentos travados
   assert.equal(r.situacao, 'integro', JSON.stringify(r));
   assert.deepEqual([...r.series].sort(), ['diario', 'horario', 'mensal', 'semanal']);
   assert.deepEqual(r.seriesNaoProtegidas, []);
-  const minimoMensal = Date.parse(D) + (1826 + 2) * DIA;
+  const minimoMensal = Date.parse(D) + (365 + 2) * DIA;
   assert.ok(documentos(c.sim).length >= 7);
   for (const k of documentos(c.sim)) {
     assert.equal(c.sim.objetos.get(k).lock.modo, 'GOVERNANCE');
@@ -94,7 +94,7 @@ test('retenção: cada manifesto só é gravado com todos os documentos travados
     const man = lerManifesto(c.sim, manifestos(c.sim).find(k => k.startsWith(`${serie}/`)));
     assert.equal(man.protecao.modo, 'GOVERNANCE');
     assert.equal(man.protecao.verificada, true);
-    const dias = { horario: 3, diario: 35, semanal: 84, mensal: 1826 }[serie];
+    const dias = { horario: 3, diario: 35, semanal: 84, mensal: 365 }[serie];
     assert.equal(Date.parse(man.protecao.exigidaAte), Date.parse(D) + (dias + 2) * DIA);
   }
   // Documentos novos já nascem com a trava da série mais longa: nada a estender.
@@ -134,7 +134,7 @@ test('retenção: falha ao estender um documento — mensal não é gravado, dem
   const r2 = await orq.executar();
   assert.deepEqual([...r2.series].sort(), ['horario', 'mensal']);
   assert.deepEqual(r2.seriesNaoProtegidas, []);
-  for (const k of documentos(c.sim)) assert.ok(travaDe(c.sim, k) >= c.relogio.agora.getTime() + 1828 * DIA, k);
+  for (const k of documentos(c.sim)) assert.ok(travaDe(c.sim, k) >= c.relogio.agora.getTime() + 367 * DIA, k);
   assert.equal(c.eventos.at(-1).tipo, 'sucesso');
   assert.equal(c.sim.registro.bypass, 0);
 });
@@ -194,10 +194,10 @@ test('retenção: documento oculto no destino — nada é gravado sem proteção
   const r3 = await orq.executar();
   assert.deepEqual([r3.situacao, r3.seriesNaoProtegidas.length], ['integro', 0]);
   assert.ok(r3.series.includes('mensal'));
-  assert.ok(travaDe(c.sim, oculto) >= c.relogio.agora.getTime() + 1828 * DIA);
+  assert.ok(travaDe(c.sim, oculto) >= c.relogio.agora.getTime() + 367 * DIA);
 });
 
-test('retenção: restaurações das 4 séries; 400 dias depois o mensal segue protegido e restaurável; documento fora de uso não é estendido', async (t) => {
+test('retenção: restaurações das 4 séries; 360 dias depois o mensal segue protegido e restaurável; documento fora de uso não é estendido', async (t) => {
   const c = await cenario(t);
   await assinarFicticia(c.amb, 'RET000007', { assinadoEm: ANTES });
   c.amb.escrever('logos/extra-ficticio.png', Buffer.from('PNG-FICTICIO-EXTRA'));
@@ -218,10 +218,10 @@ test('retenção: restaurações das 4 séries; 400 dias depois o mensal segue p
     const rel = await restaurar({ destino: c.d, chavePrivada: CHAVE_PRIVADA, chaveIndice: c.amb.chaveIndice, serie, alvo: path.join(c.amb.tmp, `rest-${serie}`) });
     assert.equal(rel.verificacao.ok, true, `${serie}: ${JSON.stringify(rel.verificacao)}`);
   }
-  const agora400 = Date.parse(D) + 400 * DIA;
-  assert.ok(Date.parse(manD.protecao.exigidaAte) > agora400);
-  for (const a of manD.arquivos) assert.ok(travaDe(c.sim, a.objeto) > agora400, `${a.caminho} ainda travado`);
-  c.relogio.agora = new Date(agora400);
+  const agora360 = Date.parse(D) + 360 * DIA; // dentro dos 365 + 2 dias do mensal
+  assert.ok(Date.parse(manD.protecao.exigidaAte) > agora360);
+  for (const a of manD.arquivos) assert.ok(travaDe(c.sim, a.objeto) > agora360, `${a.caminho} ainda travado`);
+  c.relogio.agora = new Date(agora360);
   const relD = await restaurar({ destino: c.d, chavePrivada: CHAVE_PRIVADA, chaveIndice: c.amb.chaveIndice, manifesto: mensalD, alvo: path.join(c.amb.tmp, 'rest-mensal-D') });
   assert.equal(relD.verificacao.ok, true);
   assert.equal(relD.arquivos, manD.arquivos.length);

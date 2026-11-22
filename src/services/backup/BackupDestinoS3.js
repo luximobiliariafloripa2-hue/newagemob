@@ -26,7 +26,10 @@
 const crypto = require('crypto');
 const { validarChave, ErroDestino } = require('./BackupDestino');
 
-const RETENCAO_PADRAO_DIAS = { horario: 3, diario: 35, semanal: 84, mensal: 1826, arquivos: 30 };
+// Política provisória aprovada (2026-11-22): mensal de 12 meses. Prazos maiores
+// só por variável de ambiente e com aval jurídico — uma trava estendida não
+// pode ser encurtada, então o padrão nunca pode ser o prazo longo.
+const RETENCAO_PADRAO_DIAS = { horario: 3, diario: 35, semanal: 84, mensal: 365, arquivos: 30 };
 const MODOS_LOCK = new Set(['GOVERNANCE', 'COMPLIANCE']);
 
 function classificarErro(e) {
