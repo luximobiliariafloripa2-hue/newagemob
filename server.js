@@ -40,6 +40,7 @@ const rotasInfinitepay = require('./routes/infinitepay');
 const { carregarConfiguracao: carregarConfiguracaoGoogle, criarGoogleOidc } = require('./services/googleOidc');
 const rotasAuthGoogle = require('./routes/authGoogle');
 const logoTenant = require('./services/logoTenant');
+const { configurarBackup } = require('./src/services/backup');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -364,6 +365,31 @@ const apiLimiter  = rateLimit({ windowMs: 60 * 1000, max: 100 });
 const emailLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 5, message: { erro: 'Muitas tentativas de envio de e-mail. Aguarde 15 minutos.' } });
 app.use('/api/auth', authLimiter);
 app.use('/api', apiLimiter);
+
+// Backup (Etapa 4B) — DESATIVADO por padrão (BACKUP_ATIVO=true liga). Ativo,
+// toda requisição de escrita em /api vira "operação crítica": a fotografia do
+// banco só é tirada quando nenhuma delas está pela metade. Desligado, o
+// middleware só chama next(). Ver BACKUP.md.
+const backup = configurarBackup({
+  db, storageBase: STORAGE_BASE, log, versaoApp: '2.0.0',
+  enviarEmail: (destino, assunto, texto) => enviarEmailBrevo(destino, assunto, texto),
+  // Só material público: chaves públicas confiáveis dos Dossiês (atual e
+  // históricas) e certificados raiz da TSA — necessários para validar
+  // Dossiês antigos depois de uma restauração.
+  confianca: () => ({
+    chavesDossie: [...dossieChavesConfiaveis].map(([keyId, chave]) => ({
+      keyId, pem: chave.export({ type: 'spki', format: 'pem' }), origem: keyId === dossieSigningKeyId ? 'atual' : 'historica'
+    })),
+    tsaRaizesPem: (() => {
+      try {
+        const blocos = fs.readFileSync((process.env.TSA_TRUSTED_ROOTS || '').trim(), 'utf8')
+          .match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
+        return blocos ? blocos.join('\n') + '\n' : null;
+      } catch { return null; }
+    })()
+  })
+});
+app.use('/api', backup.middleware);
 
 // Middleware JWT — verifica token e injeta req.user
 function authMiddleware(roles = []) {
@@ -3862,14 +3888,24 @@ app.get('/{*path}', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+// Backup: libera a operação crítica de uma requisição cuja exceção chegou ao
+// Express (inclusive com resposta já iniciada). Só repassa o erro — o
+// tratamento continua o mesmo. Desligado, apenas chama next(err).
+app.use(backup.middlewareErros);
+
 // ═══════════════════════════════════════════════════════
 // START
 // ═══════════════════════════════════════════════════════
 seed().then(garantirIndicesUnicos).then(() => {
-  app.listen(PORT, () => {
+  const servidorHttp = app.listen(PORT, () => {
     console.log(`\n  AGEMOB v2 rodando em http://localhost:${PORT}`);
     console.log(`  BASE_URL: ${process.env.BASE_URL || '(automático)'}\n`);
+    backup.iniciar();
   });
+  // Desligamento seguro (só com o backup ativo; desligado, não instala nada):
+  // recusa novas escritas com 503, espera as operações críticas e
+  // interrompe o backup em ponto seguro.
+  backup.instalarDesligamentoSeguro({ servidorHttp });
 }).catch((e) => {
   console.error(`ERRO FATAL: seed falhou (${e instanceof ErroSeed ? e.codigo : 'desconhecido'}).`);
   process.exit(1);
