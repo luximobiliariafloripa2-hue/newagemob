@@ -2953,7 +2953,16 @@ function montarPayloadEvidencias({ codigo, imobiliariaIdCandidato, assinatura, s
 }
 
 // Salvar autorização assinada (chamado pelo proprietário — sem auth)
-app.post('/api/autorizacoes/assinar', async (req, res) => {
+// Uma assinatura por código por vez (mesmo processo NeDB): duas submissões
+// simultâneas do mesmo link (duplo toque, duas abas) passariam ambas pela
+// checagem de rascunho e gerariam PDF/Dossiê em dobro. A segunda espera a
+// primeira e cai no caminho idempotente (já assinada).
+app.post('/api/autorizacoes/assinar', (req, res) => {
+  const chave = typeof req.body?.codigo === 'string' ? req.body.codigo : '';
+  return comTrava('assinatura:' + chave, () => processarAssinatura(req, res));
+});
+
+async function processarAssinatura(req, res) {
   try {
     const { codigo, proprietario, imovel, tipo, hash, evidencias, otp, facial, liveness, uploads, assinatura, selfie, documentos, assinantes } = req.body;
     // codigo vai direto para a consulta do NeDB: só string, nunca objeto de operador ($gt, $ne…).
@@ -2971,11 +2980,14 @@ app.post('/api/autorizacoes/assinar', async (req, res) => {
     // (evita duplicar PDF, Dossiê, log e notificação em caso de reenvio)
     // Fluxo com Dossiê só é idempotente com dossiePath persistido; sem ele,
     // a conclusão nunca é confirmada (sem reprocessar o Dossiê).
-    if (rascunho && rascunho.status === 'assinado') {
+    // Só é "já assinada" o que passou por esta rota (registroAssinatura): a
+    // inserida manualmente no painel nasce 'assinado' sem nunca ter sido
+    // assinada pelo link e cai na recusa abaixo, sem falso sucesso.
+    if (rascunho.status === 'assinado' && rascunho.registroAssinatura) {
       if (rascunho.dossiePath || !pertenceAoFluxoComDossie(rascunho)) {
         return res.json({ ok: true });
       }
-      return res.status(409).json({ erro: 'Autorização assinada com Dossiê Digital pendente.' });
+      return res.status(409).json({ erro: 'Autorização assinada com Dossiê Digital pendente.', codigo: 'dossie_pendente' });
     }
     // Cancelada, inserida manualmente ou em qualquer outro estado: não assina.
     if (rascunho.status !== 'rascunho') {
@@ -3140,9 +3152,11 @@ app.post('/api/autorizacoes/assinar', async (req, res) => {
     if (aut.imobiliariaId) sseNotificar(aut.imobiliariaId, 'autorizacao_assinada', { codigo, proprietario: proprietario.nome, status: 'assinado' });
     res.json({ ok: true });
   } catch(e) {
-    res.status(500).json({ erro: e.message });
+    // Detalhe só no log do servidor: a mensagem da exceção pode conter caminhos.
+    console.error('Falha na assinatura ' + (typeof req.body?.codigo === 'string' ? req.body.codigo.slice(0, 20) : '') + ':', e && e.message);
+    res.status(500).json({ erro: 'Falha ao registrar a assinatura. Tente novamente.' });
   }
-});
+}
 
 // Cancelar autorização
 app.post('/api/autorizacoes/:id/cancelar', authMiddleware(['admin','corretor']), async (req, res) => {
