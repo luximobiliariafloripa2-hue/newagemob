@@ -1340,7 +1340,10 @@ async function redefinirSenha(){
       window.scrollTo(0,0);
     };
     // Busca dados do rascunho (se corretor preencheu) e pré-preenche os campos
-    fetch('/api/autorizacoes/codigo/'+codigo).then(r=>r.json()).then(dados=>{
+    fetch('/api/autorizacoes/codigo/'+codigo).then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }).then(dados=>{
+      // null = código inexistente, já assinado ou cancelado (a rota responde
+      // igual nos três casos): não abre um formulário que nunca será aceito.
+      if(dados === null){ mostrarLinkIndisponivel(codigo); return; }
       carregarTenantPublico(dados);
       if(dados && dados.preenchidoPorCorretor && dados.proprietario){
         const p = dados.proprietario;
@@ -1366,6 +1369,38 @@ async function redefinirSenha(){
     });
   });
 })();
+
+// Link do proprietário sem autorização disponível para assinatura. Só textContent.
+function mostrarLinkIndisponivel(codigo){
+  const login = document.getElementById('viewLogin');
+  if(login) login.style.display = 'none';
+  ['viewAdmin','viewOwner','btnBack'].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.add('hidden'); });
+  const box = document.createElement('main');
+  box.id = 'viewLinkIndisponivel';
+  box.style.cssText = 'max-width:480px;margin:12vh auto;padding:32px 24px;text-align:center;font-family:inherit';
+  const h = document.createElement('h1'); h.style.cssText='font-size:22px;margin:0 0 12px';
+  h.textContent = 'Link indisponível';
+  const p = document.createElement('p'); p.style.cssText='color:#555;line-height:1.5;margin:0 0 8px';
+  p.textContent = 'Esta autorização não está disponível para assinatura. O link pode estar incorreto, já ter sido utilizado ou ter sido cancelado.';
+  const p2 = document.createElement('p'); p2.style.cssText='color:#555;line-height:1.5;margin:0 0 16px';
+  p2.textContent = 'Se você já assinou, confira o documento na página de verificação. Caso contrário, solicite um novo link ao seu corretor.';
+  const a = document.createElement('a'); a.href = '/validar/' + encodeURIComponent(codigo);
+  a.textContent = 'Verificar código ' + codigo; a.style.cssText='font-weight:700';
+  box.append(h, p, p2, a);
+  document.body.appendChild(box);
+}
+
+// Copia texto com fallback (navegadores sem Clipboard API ou sem permissão).
+// Resolve true só quando a cópia realmente aconteceu.
+async function copiarTexto(texto){
+  try{ if(navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(texto); return true; } }catch(e){}
+  try{
+    const ta = document.createElement('textarea');
+    ta.value = texto; ta.setAttribute('readonly',''); ta.style.cssText='position:fixed;top:-1000px;opacity:0';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, texto.length);
+    const ok = document.execCommand('copy'); ta.remove(); return !!ok;
+  }catch(e){ return false; }
+}
 
 /* ================= AUTENTICAÇÃO ================= */
 /**
@@ -1576,6 +1611,9 @@ async function carregarAutorizacoes(){
       corretor: a.corretorNome || a.corretor || '—',
       code:     a.codigo,
       hash:     a.hash,
+      // Assinada pelo fluxo com evidências, mas sem Dossiê Digital gravado: não é
+      // uma assinatura integralmente verificada (a validação pública mostra o mesmo).
+      dossiePendente: a.status === 'assinado' && !!a.evidenciasRecebidas && !a.dossiePath,
       _id:      a._id
     }));
     renderKPIs(); renderTable();
@@ -1819,7 +1857,7 @@ function renderChart(){
 function renderTable(){
   const map={ativa:['b-green','Ativa'],assinado:['b-green','Assinado'],aguardando:['b-blue','Aguardando assinatura'],vencida:['b-red','Vencida'],cancelado:['b-gray','Cancelado'],recusado:['b-red','Recusado'],rascunho:['b-gray','Rascunho']};
   document.getElementById('tblBody').innerHTML = AG.autorizacoes.map((a, idx)=>{
-    const [cls,txt]=map[a.status]||['b-gray','Desconhecido'];
+    const [cls,txt]=a.dossiePendente ? ['b-red','Assinado · Dossiê pendente'] : (map[a.status]||['b-gray','Desconhecido']);
     const tipo = a.tipo==='exclusiva' ? '<span class="badge b-gold">⭐ Exclusiva</span>' : '<span class="badge b-gray">Sem exclusividade</span>';
     return `<tr>
       <td><div class="prop">${esc(a.prop)}</div><div class="sub">${esc(a.imovel)} · ${esc(a.corretor)}</div></td>
@@ -1867,7 +1905,7 @@ function visualizarAutorizacao(idx){
       <div class="detail-row"><span>Modalidade</span><b>${tipo}</b></div>
       <div class="detail-row"><span>Status</span><b><span class="badge ${cls}">${txt}</span></b></div>
       <div class="detail-row"><span>Vencimento</span><b>${esc(a.venc)}</b></div>
-      <div class="detail-row"><span>Assinatura</span><b>${a.status==='aguardando'?'⏳ Pendente':'✓ Assinada'}</b></div>
+      <div class="detail-row"><span>Assinatura</span><b>${a.dossiePendente?'⚠ Assinada · Dossiê pendente':(a.status==='assinado'||a.status==='ativa')?'✓ Assinada':a.status==='cancelado'?'Cancelada':'⏳ Pendente'}</b></div>
     </div>`;
   // Configura botão de PDF no modal
   document.getElementById('modalViewPdf').onclick = ()=>baixarPDFAutorizacao(idx);
@@ -1934,14 +1972,16 @@ function baixarPDFAutorizacao(idx){
 function reenviarLink(idx){
   const a = AG.autorizacoes[idx];
   if(!a) return;
-  if(a.status === 'ativa'){
-    showToast('Autorização já concluída.', 'info');
+  // Só rascunho aceita assinatura: link de assinada/cancelada/manual abriria
+  // uma página "indisponível" para o proprietário.
+  if(a.status !== 'rascunho' || !a.code){
+    showToast(a.status === 'assinado' || a.status === 'ativa' ? 'Autorização já concluída.' : 'Esta autorização não está disponível para assinatura.', 'info');
     return;
   }
-  const code = a.code || 'SEM-CODIGO';
-  const link = (window.AGEMOB_BASE_URL || window.location.origin) + '/autorizacao/' + code;
-  navigator.clipboard?.writeText(link).catch(()=>{});
-  showToast('Link copiado com sucesso.', 'success');
+  const link = (window.AGEMOB_BASE_URL || window.location.origin) + '/autorizacao/' + a.code;
+  copiarTexto(link).then(ok => ok
+    ? showToast('Link copiado com sucesso.', 'success')
+    : (window.prompt('Copie o link da autorização:', link), undefined));
 }
 
 /**
@@ -1959,7 +1999,7 @@ function showToast(msg, tipo='success'){
   if(!toast){
     toast = document.createElement('div');
     toast.id = '_toast';
-    toast.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);padding:12px 22px;border-radius:12px;font-weight:600;font-size:14px;z-index:9999;box-shadow:0 4px 20px rgba(0,0,0,.18);transition:opacity .3s;pointer-events:none;white-space:nowrap';
+    toast.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);padding:12px 22px;border-radius:12px;font-weight:600;font-size:14px;z-index:9999;box-shadow:0 4px 20px rgba(0,0,0,.18);transition:opacity .3s;pointer-events:none;max-width:min(92vw,560px);width:max-content;text-align:center;line-height:1.4';
     document.body.appendChild(toast);
   }
   const colors = {success:'background:#04273B;color:#fff', info:'background:#175CD3;color:#fff', error:'background:#D92D20;color:#fff'};
@@ -1967,7 +2007,7 @@ function showToast(msg, tipo='success'){
   toast.textContent = msg;
   toast.style.opacity = '1';
   clearTimeout(toast._timer);
-  toast._timer = setTimeout(()=>{ toast.style.opacity='0'; }, 3000);
+  toast._timer = setTimeout(()=>{ toast.style.opacity='0'; }, tipo==='error' ? 6000 : 3000);
 }
 
 /* ================= LINK / MODAL ================= */
@@ -1988,15 +2028,18 @@ async function fluxoVazio(){
       tratarErroLimite(d);
       return;
     }
-    if (r.status === 422) {
+    if (r.status === 401) { showToast('Sessão expirada. Faça login novamente.', 'error'); doLogout(false); return; }
+    if (!r.ok) {
       const d = await r.json().catch(()=>({}));
-      if (tratarCreciObrigatorio(d, fluxoVazio)) return;
+      if (r.status === 422 && tratarCreciObrigatorio(d, fluxoVazio)) return;
+      showToast(d.erro || 'Não foi possível gerar o link. Tente novamente.', 'error');
+      return;
     }
-    if (!r.ok) throw new Error('Falha ao criar autorização.');
     const salvo = await r.json();
+    if (!salvo || !salvo.codigo) throw new Error('Resposta sem código.');
     AG.code = salvo.codigo;
   } catch(e) {
-    showToast('Não foi possível gerar o link. Tente novamente.', 'error');
+    showToast('Não foi possível gerar o link. Verifique sua conexão e tente novamente.', 'error');
     return;
   }
   const link = (window.AGEMOB_BASE_URL || window.location.origin) + '/autorizacao/' + AG.code;
@@ -2052,11 +2095,13 @@ async function gerarLinkAssistido(){
       body: JSON.stringify(dados)
     });
     if(r.status === 402){ tratarErroLimite(await r.json()); return; }
-    if(r.status === 422){
+    if(r.status === 401){ showToast('Sessão expirada. Faça login novamente.', 'error'); doLogout(false); return; }
+    if(!r.ok){
       const d = await r.json().catch(()=>({}));
-      if(tratarCreciObrigatorio(d, gerarLinkAssistido)) return;
+      if(r.status === 422 && tratarCreciObrigatorio(d, gerarLinkAssistido)) return;
+      showToast(d.erro || 'Erro ao salvar os dados. Tente novamente.', 'error');
+      return;
     }
-    if(!r.ok) throw new Error('Falha ao salvar');
     const salvo = await r.json();
     AG.code = salvo.codigo;
     const link = salvo.linkPublico || ((window.AGEMOB_BASE_URL || window.location.origin) + '/autorizacao/' + salvo.codigo);
@@ -2070,9 +2115,15 @@ async function gerarLinkAssistido(){
     showToast('Erro ao salvar os dados. Tente novamente.', 'error');
   }
 }
-function copyLink(){
-  navigator.clipboard?.writeText(document.getElementById('genLink').value);
-  document.getElementById('copyBtn').textContent='Copiado ✓';
+async function copyLink(){
+  const campo = document.getElementById('genLink');
+  if(await copiarTexto(campo.value)){
+    document.getElementById('copyBtn').textContent='Copiado ✓';
+  } else {
+    // Sem permissão de cópia: deixa o link selecionado para cópia manual.
+    campo.focus(); campo.select();
+    showToast('Não foi possível copiar automaticamente. O link está selecionado — copie manualmente.', 'info');
+  }
 }
 function closeModal(){ document.getElementById('modalLink').classList.remove('open'); }
 
@@ -2265,18 +2316,20 @@ function setTipo(t){
 
 /* ---------- resumo ---------- */
 const V=id=>{ const el=document.getElementById(id); return el ? (el.value||'—') : '—'; };
+// Versão escapada para innerHTML: campos podem vir pré-preenchidos pelo rascunho assistido.
+const VE=id=>esc(V(id));
 function buildResumo(){
   const valor=moneyVal();
   document.getElementById('resumo').innerHTML=`
     <div class="sum-block"><h4>Proprietário <button onclick="step=1;showStep()">Editar</button></h4>
-      <div class="sum-row"><span>Nome</span><b>${V('p_nome')}</b></div>
-      <div class="sum-row"><span>CPF</span><b>${V('p_cpf')}</b></div>
-      <div class="sum-row"><span>WhatsApp</span><b>${V('p_zap')}</b></div>
-      <div class="sum-row"><span>E-mail</span><b>${V('p_email')}</b></div>
+      <div class="sum-row"><span>Nome</span><b>${VE('p_nome')}</b></div>
+      <div class="sum-row"><span>CPF</span><b>${VE('p_cpf')}</b></div>
+      <div class="sum-row"><span>WhatsApp</span><b>${VE('p_zap')}</b></div>
+      <div class="sum-row"><span>E-mail</span><b>${VE('p_email')}</b></div>
     </div>
     <div class="sum-block"><h4>Imóvel <button onclick="step=2;showStep()">Editar</button></h4>
-      <div class="sum-row"><span>Tipo</span><b>${V('i_tipo')}</b></div>
-      <div class="sum-row"><span>Endereço</span><b>${V('i_end')}, ${V('i_num')} · ${V('i_bairro')} · ${V('i_cidade')}</b></div>
+      <div class="sum-row"><span>Tipo</span><b>${VE('i_tipo')}</b></div>
+      <div class="sum-row"><span>Endereço</span><b>${VE('i_end')}, ${VE('i_num')} · ${VE('i_bairro')} · ${VE('i_cidade')}</b></div>
       <div class="sum-row"><span>Valor de venda</span><b>${valor?BRL(valor):'—'}</b></div>
     </div>
     <div class="sum-block"><h4>Autorização <button onclick="step=3;showStep()">Editar</button></h4>
@@ -4283,7 +4336,7 @@ assinar = async function(){
   }catch(e){
     console.warn('Falha ao concluir a assinatura:', e);
     if(btnAssinar){ btnAssinar.disabled=false; btnAssinar.textContent='Assinar e concluir ✓'; }
-    showToast('Falha ao concluir a assinatura. Tente novamente.','error');
+    showToast(e && e.paraUsuario ? e.paraUsuario : 'Falha ao concluir a assinatura. Tente novamente.','error');
   }
 };
 function v2Concluir(){
@@ -4368,7 +4421,7 @@ async function v2ConcluirAssinantes(){
     await v2Concluir();
   }catch(e){
     console.warn('Falha ao concluir a assinatura:', e);
-    showToast('Falha ao concluir a assinatura. Tente novamente.','error');
+    showToast(e && e.paraUsuario ? e.paraUsuario : 'Falha ao concluir a assinatura. Tente novamente.','error');
   }
 }
 
@@ -4684,8 +4737,21 @@ v2Concluir = function(){
       documentos: Object.entries(V2D.uploads||{}).map(([campo,u])=>({campo, b64:u.b64})),
       assinantes: (V2D.assinantes||[]).map(a=>({campo:a.campo, indice:a.indice, b64:a.img}))
     })
-  }).then(r => {
-    if(!r.ok) throw new Error('Falha ao salvar a assinatura no servidor (HTTP '+r.status+').');
+  }).then(async r => {
+    if(r.ok) return;
+    const erro = new Error('Falha ao salvar a assinatura no servidor (HTTP '+r.status+').');
+    // Situações em que repetir não resolve: mensagem própria ao proprietário.
+    const corpo = (r.status === 409 || r.status === 422) ? await r.json().catch(()=>({})) : {};
+    if(r.status === 409 && corpo.codigo === 'dossie_pendente'){
+      erro.paraUsuario = 'Sua assinatura foi recebida, mas a emissão do documento final está pendente. Não é necessário assinar novamente: a pendência fica registrada no painel do responsável pela autorização.';
+    } else if(r.status === 404 || r.status === 409){
+      erro.paraUsuario = 'Esta autorização não está mais disponível para assinatura (link já utilizado, cancelado ou inválido). Solicite um novo link ao seu corretor.';
+    } else if(r.status === 413){
+      erro.paraUsuario = 'Os arquivos enviados são grandes demais. Envie fotos menores e tente novamente.';
+    } else if(r.status === 422){
+      erro.paraUsuario = (corpo.erro || 'Dados inválidos.') + ' Revise as informações e tente novamente.';
+    }
+    throw erro;
   }).then(() => {
     _v1_v2Concluir();          // mostra a tela de sucesso só após confirmação do backend
     v2MostrarLinksOficiais();  // exibe os links do PDF oficial e da página de validação
