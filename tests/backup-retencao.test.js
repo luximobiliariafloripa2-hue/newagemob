@@ -201,6 +201,9 @@ test('retenção: restaurações das 4 séries; 360 dias depois o mensal segue p
   const c = await cenario(t);
   await assinarFicticia(c.amb, 'RET000007', { assinadoEm: ANTES });
   c.amb.escrever('logos/extra-ficticio.png', Buffer.from('PNG-FICTICIO-EXTRA'));
+  // mtime com fração de ms pode superar o Date.now() da captura no mesmo ms
+  // (arquivo seria adiado, comportamento correto): garante captura posterior.
+  await new Promise(r => setTimeout(r, 25));
   const r1 = await c.orq().executar();
   assert.equal(r1.situacao, 'integro');
   const mensalD = r1.manifestos.find(m => m.startsWith('mensal/'));

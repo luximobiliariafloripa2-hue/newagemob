@@ -35,13 +35,18 @@ const ED_KEYID = sha(ED.publicKey.export({ type: 'spki', format: 'der' }));
 
 function ambiente(t, extra = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agemob-backup-'));
-  t.after(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} });
   const DATA = path.join(tmp, 'data'), STORAGE = path.join(tmp, 'storage'), DESTINO = path.join(tmp, 'destino');
   fs.mkdirSync(DATA); fs.mkdirSync(STORAGE);
   const db = {};
   for (const n of ['autorizacoes', 'imobiliarias', 'logs', 'pagamentos']) {
     db[n] = Datastore.create({ filename: path.join(DATA, `${n}.db`), autoload: true });
   }
+  // Espera o carregamento (autoload) e a fila de gravação do NeDB antes de
+  // remover a pasta temporária: evita gravações assíncronas após o teste.
+  t.after(async () => {
+    await Promise.all(Object.values(db).map(d => d.load().catch(() => {})));
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  });
   const amb = {
     tmp, DATA, STORAGE, DESTINO, db,
     chaveIndice: crypto.randomBytes(32),
