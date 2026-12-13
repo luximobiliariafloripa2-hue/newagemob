@@ -11,6 +11,7 @@
  * o motivo (só o código) vai ao log.
  */
 
+const fs = require('fs');
 const path = require('path');
 const { criarOperacoesCriticas } = require('./OperacoesCriticas');
 const { criarOrquestrador } = require('./BackupOrquestrador');
@@ -113,6 +114,29 @@ function lerConfiguracao(env, { storageBase }) {
   };
 }
 
+/**
+ * BACKUP_ATIVO=true com configuração inválida: o backup fica desligado (o
+ * servidor nunca cai por isso), mas a falha precisa chegar a alguém agora,
+ * não só quando o monitor perceber a falta de batidas. Só o código do erro.
+ * Nunca lança: roda em segundo plano.
+ */
+function alertarConfiguracaoInvalida({ env, codigo, log, enviarEmail }) {
+  const resumo = `Backup DESATIVADO por configuracao invalida: ${codigo}`;
+  const heartbeat = (env.BACKUP_HEARTBEAT_URL || '').trim();
+  const email = (env.BACKUP_EMAIL_ALERTA || '').trim();
+  Promise.resolve().then(async () => {
+    try { await log('erro', resumo); } catch { /* log indisponível */ }
+    if (/^https:\/\/[^\s]+$/.test(heartbeat)) {
+      try { await fetch(`${heartbeat.replace(/\/$/, '')}/fail`, { method: 'POST', body: resumo, signal: AbortSignal.timeout(10000) }); }
+      catch { console.error('  [backup] aviso: heartbeat indisponivel'); }
+    }
+    if (email && enviarEmail) {
+      try { await enviarEmail(email, 'AGEMOB — backup desativado por configuracao invalida', resumo); }
+      catch { console.error('  [backup] aviso: e-mail de alerta nao enviado'); }
+    }
+  }).catch(() => {});
+}
+
 function criarNotificador({ heartbeat, emailAlerta, log, enviarEmail }) {
   return async function notificar(evento) {
     // Só códigos e contagens — nunca caminhos, nomes, conteúdo ou chaves.
@@ -147,7 +171,8 @@ function configurarBackup({ env = process.env, db, storageBase, log = async () =
     middlewareErros: (err, _req, _res, next) => next(err),
     instalarDesligamentoSeguro() {},
     operacoes: null, orquestrador: null,
-    iniciar() {}, async encerrar() { return true; }
+    iniciar() {}, async encerrar() { return true; },
+    status: () => ({ ativo: false, erroConfiguracao })
   });
   if (env.BACKUP_ATIVO !== 'true') return desligado();
 
@@ -156,6 +181,7 @@ function configurarBackup({ env = process.env, db, storageBase, log = async () =
   catch (e) {
     const codigo = (e instanceof ErroConfigBackup || e.name === 'ErroDestino') && e.codigo ? e.codigo : 'configuracao_invalida';
     console.error(`  [backup] DESATIVADO por configuracao invalida (${codigo}).`);
+    alertarConfiguracaoInvalida({ env, codigo, log, enviarEmail });
     return desligado(codigo);
   }
 
@@ -182,8 +208,33 @@ function configurarBackup({ env = process.env, db, storageBase, log = async () =
       console.log(`  [backup] ativo (destino: ${cfg.destino.tipo}, intervalo: ${Math.round((cfg.intervaloTesteMs || cfg.intervaloMs) / 60000) || '<1'} min)`);
     },
     encerrar,
-    instalarDesligamentoSeguro
+    instalarDesligamentoSeguro,
+    status
   };
+
+  /**
+   * Situação para o monitoramento (Super Admin): só códigos, contagens e
+   * datas — nunca chaves de objeto, caminhos, nomes ou credenciais.
+   */
+  function status() {
+    const { emExecucao, falhasSeguidas, ultimoResultado: r } = orquestrador.estado();
+    let ultimoSucessoEm = null, situacaoEstado = null;
+    try {
+      const e = JSON.parse(fs.readFileSync(cfg.arquivoEstado, 'utf8'));
+      ultimoSucessoEm = typeof e.ultimoSucessoEm === 'string' ? e.ultimoSucessoEm : null;
+      situacaoEstado = typeof e.situacao === 'string' ? e.situacao : null;
+    } catch { /* sem estado ainda (antes do primeiro backup) */ }
+    return {
+      ativo: true, erroConfiguracao: null, destino: cfg.destino.tipo,
+      intervaloMin: Math.round((cfg.intervaloTesteMs || cfg.intervaloMs) / 60000),
+      emExecucao, falhasSeguidas, ultimoSucessoEm, situacaoUltimoSucesso: situacaoEstado,
+      ultimaExecucao: r ? {
+        situacao: r.situacao, codigo: r.codigo || null,
+        series: r.series || [], seriesNaoProtegidas: (r.seriesNaoProtegidas || []).map(x => x.serie),
+        estatisticas: r.estatisticas || null
+      } : null
+    };
+  }
 
   /**
    * Desligamento seguro: em paralelo, interrompe o backup (no próximo ponto

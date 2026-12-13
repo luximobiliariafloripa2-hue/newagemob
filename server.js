@@ -391,6 +391,14 @@ const backup = configurarBackup({
 });
 app.use('/api', backup.middleware);
 
+// Monitoramento do backup (somente leitura, Super Admin): ligado/desligado,
+// código do erro de configuração, último sucesso e última execução. Só
+// códigos, contagens e datas — nunca credenciais, caminhos ou chaves.
+app.get('/api/admin/backup/status', authMiddleware(['super_admin']), (_req, res) => {
+  try { res.json(backup.status()); }
+  catch (e) { res.status(500).json({ erro: 'Erro interno.' }); }
+});
+
 // Middleware JWT — verifica token e injeta req.user
 function authMiddleware(roles = []) {
   return async (req, res, next) => {

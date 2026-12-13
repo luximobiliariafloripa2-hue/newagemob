@@ -175,7 +175,7 @@ Dependência: `@aws-sdk/client-s3@3.1161.0` (fixada, sem `^`), autorizada na Eta
 | `BACKUP_S3_ESCRITA_CONDICIONAL` | — | `true` envia `If-None-Match: *` (ativar só se a homologação provar o suporte no B2) |
 | `BACKUP_S3_CHECKSUM_SHA256` | — | `true` envia `x-amz-checksum-sha256` (idem) |
 | `BACKUP_DESTINO_DIR` | sistema_arquivos | Pasta do destino local (fora do STORAGE_DIR) |
-| `BACKUP_HEARTBEAT_URL` | recomendada | URL https do monitor (sucesso faz POST na URL; falha faz POST em `/fail`) |
+| `BACKUP_HEARTBEAT_URL` | recomendada | URL https do monitor (sucesso faz POST na URL; falha faz POST em `/fail`). Com `BACKUP_ATIVO=true` e configuração inválida, o servidor também faz POST em `/fail` (e envia o e-mail de alerta) já na subida, só com o código do erro. |
 | `BACKUP_EMAIL_ALERTA` | recomendada | E-mail para falhas (via Brevo) |
 | `BACKUP_INTERVALO_MIN` / `BACKUP_ATRASO_INICIAL_S` / `BACKUP_DRENAGEM_S` | — | Padrão 60 / 120 / 15 |
 | `BACKUP_ESTADO` | — | Padrão `STORAGE_DIR/backups/estado.json` |
@@ -355,3 +355,60 @@ Roteiro automatizado, só com dados fictícios e chaves descartáveis: `node scr
 - [ ] Retenção horária de 72 h confirmada (hoje provisória).
 - [ ] Snapshots do Render continuam ativos.
 - [ ] Autorização explícita para o deploy com `BACKUP_ATIVO=true` em produção.
+
+
+---
+
+## 11. Ativação em produção no Render — roteiro (Bloco 2)
+
+Preparado em 2026-12-13. **Nada aqui foi executado.** Cada etapa depende de autorização.
+
+### 11.1 Pré-requisitos do serviço
+
+- **Build:** precisa rodar `npm ci` (ou `npm install`). O `@aws-sdk/client-s3` não é versionado no Git; sem instalação, o backup com `BACKUP_DESTINO=s3` falha (o servidor continua de pé, porque o SDK só é carregado com o destino S3).
+- **Node ≥ 20** (exigência do `@aws-sdk/client-s3`). Testes locais rodam em Node 24.
+- **Disco persistente:** `DATA_DIR` e `STORAGE_DIR` no disco (`/var/data/data` e `/var/data/storage`, a reconfirmar). O estado do backup fica em `STORAGE_DIR/backups/estado.json`, no mesmo disco.
+- **Snapshots do Render** continuam ativos (primeira linha de recuperação para os últimos dias).
+
+### 11.2 Variáveis (somente nomes)
+
+| Grupo | Variáveis |
+|---|---|
+| Liga/desliga | `BACKUP_ATIVO` (**por último**) |
+| Destino | `BACKUP_DESTINO=s3`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGIAO`, `BACKUP_S3_BUCKET`, `BACKUP_S3_CHAVE_ID`, `BACKUP_S3_SEGREDO` |
+| Proteção | `BACKUP_S3_OBJECT_LOCK=GOVERNANCE`, `BACKUP_S3_VERIFICAR_RETENCAO=true` |
+| Cifra | `BACKUP_CHAVE_PUBLICA`, `BACKUP_CHAVE_INDICE` |
+| Alertas | `BACKUP_HEARTBEAT_URL`, `BACKUP_EMAIL_ALERTA` (usa `BREVO_API_KEY` e `BREVO_SENDER`, já usadas pelo AGEMOB) |
+| Retenção | **não definir** `BACKUP_S3_LOCK_DIAS_*`: o padrão do código é a política aprovada (3/35/84/365, documentos 30 e estendidos) |
+| Opcionais | `BACKUP_S3_ESCRITA_CONDICIONAL`, `BACKUP_S3_CHECKSUM_SHA256` só depois de homologados (seção 9.1) |
+
+### 11.3 Verificações antes de ligar
+
+1. **Pré-verificação** no shell do serviço, com as variáveis já configuradas e `BACKUP_ATIVO` ainda ausente:
+   ```
+   node scripts/backup/verificar-config.js --testar-conexao
+   ```
+   Aplica as regras de produção. Faz só leituras no bucket: um HEAD numa chave inexistente (espera 404), a listagem de `mensal/manifestos/` e a leitura da trava de um objeto existente (prova `readFileRetentions`). Imprime só nomes de variáveis, códigos e prazos. Código 0 = pode ativar.
+2. **Backblaze (painel):** regra de ciclo de vida de `mensal/` em 365 dias (+1); Caps & Alerts de gasto; chave de escrita com as capacidades da seção 8.3 (inclui `readFileRetentions`).
+3. **Monitor de heartbeat:** período 1 h, tolerância 2 h, alerta por e-mail.
+
+### 11.4 Ativação e confirmação
+
+1. Definir `BACKUP_ATIVO=true` e fazer o deploy manual (Auto-Deploy desligado).
+2. No log da subida: `[backup] ativo (destino: s3, intervalo: 60 min)`. Se aparecer `DESATIVADO por configuracao invalida (<código>)`, o heartbeat recebe `/fail` e o e-mail de alerta sai na hora; corrigir a variável indicada.
+3. O primeiro backup roda cerca de 2 min depois da subida (`BACKUP_ATRASO_INICIAL_S`). Conferir:
+   - log `[backup] Backup integro: …`;
+   - `GET /api/admin/backup/status` (Super Admin): `ultimoSucessoEm` preenchido, `ultimaExecucao.situacao = integro`, `seriesNaoProtegidas` vazio;
+   - heartbeat verde no monitor;
+   - no painel do B2: objetos em `horario/`, `diario/`, `semanal/`, `mensal/` e `arquivos/`, com trava GOVERNANCE nas datas esperadas.
+4. **Desligar em emergência:** remover `BACKUP_ATIVO` e fazer o deploy. Nada é apagado no bucket.
+
+### 11.5 Restauração isolada (comprovação, sem tocar em produção)
+
+Na máquina do responsável, nunca no Render:
+
+1. Criar `config-s3.json` fora do repositório com a **chave de leitura** (seção 6.1).
+2. `node scripts/backup/restaurar.js --origem-s3 <config-s3.json> --listar --serie mensal`
+3. `node scripts/backup/restaurar.js --origem-s3 <config-s3.json> --chave-privada <pem> --chave-indice <txt> --alvo <pasta-nova> --manifesto ultimo`. Saída 0 = verificação pós-restauração aprovada. Anotar o tempo (RTO).
+4. Subir o AGEMOB localmente sobre a cópia: `DATA_DIR=<alvo>/data`, `STORAGE_DIR=<alvo>/storage`, `DOSSIE_TRUSTED_PUBLIC_KEYS` = conteúdo de `<alvo>/confianca/dossie-chaves-publicas.pem`, `PORT` livre, `BREVO_API_KEY` vazio e `INFINITEPAY_DESATIVADO=true` (nenhum e-mail ou cobrança sai da cópia).
+5. Conferir `/api/validar/<codigo>` por amostragem (válido) e o login do Super Admin. A pasta restaurada contém dados pessoais reais: guardar como dado sensível e descartar só com autorização.
