@@ -1,0 +1,86 @@
+/* ═══════════════════════════════════════════════════════════════════
+   AGEMOB · Sistema visual "Clean Light"
+   Fonte única de cores, tipografia, raios, sombras e componentes base.
+   Paleta oficial (AGEMOB-Referencias/Paleta Oficial Agemob em Azul.png):
+     Azul Institucional #0F172A · Azul Principal #2563EB · Azul de Destaque #38BDF8
+     Fundo Principal #F8FAFC · Branco #FFFFFF · Bordas e Divisórias #E2E8F0
+     Gradiente de apoio #2563EB → #38BDF8
+   Verde, âmbar e vermelho existem só como cores de STATUS (sucesso, atenção,
+   erro) — nunca como cor de marca.
+   Cada página mapeia suas variáveis antigas (--navy, --brand, --gold…) para
+   estes tokens: trocar um valor aqui muda o sistema inteiro.
+   ═══════════════════════════════════════════════════════════════════ */
+:root{
+  /* Marca */
+  --ag-navy:#0F172A;          /* Azul Institucional: textos principais, títulos, autoridade */
+  --ag-blue:#2563EB;          /* Azul Principal: botões, ações, destaques do sistema */
+  --ag-blue-hover:#1D4ED8;
+  --ag-blue-press:#1E40AF;
+  --ag-blue-50:#EFF6FF;       /* Ação secundária / seleção */
+  --ag-blue-100:#DBEAFE;
+  --ag-sky:#38BDF8;           /* Azul de Destaque: indicadores, gráficos, realces */
+  --ag-sky-50:#F0F9FF;
+  --ag-grad:linear-gradient(135deg,#2563EB 0%,#38BDF8 100%);
+
+  /* Superfícies */
+  --ag-bg:#F8FAFC;            /* Fundo Principal */
+  --ag-surface:#FFFFFF;       /* Cards, modais, formulários, tabelas */
+  --ag-subtle:#F1F5F9;        /* Cabeçalhos de tabela, áreas de apoio */
+  --ag-border:#E2E8F0;        /* Bordas e Divisórias */
+  --ag-border-strong:#CBD5E1;
+
+  /* Texto */
+  --ag-text:#0F172A;
+  --ag-text-2:#475569;
+  --ag-text-3:#64748B;
+  --ag-text-4:#94A3B8;
+
+  /* Status (funcionais) */
+  --ag-success:#067647; --ag-success-50:#ECFDF3; --ag-success-200:#ABEFC6;
+  --ag-warning:#B54708; --ag-warning-500:#F59E0B; --ag-warning-50:#FFFAEB; --ag-warning-200:#FEDF89;
+  --ag-danger:#D92D20;  --ag-danger-50:#FEF3F2;  --ag-danger-200:#FECDCA;
+
+  /* Tipografia */
+  --ag-font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --ag-font-display:'Plus Jakarta Sans','Inter',system-ui,sans-serif;
+
+  /* Forma */
+  --ag-r-xs:6px; --ag-r-sm:8px; --ag-r:10px; --ag-r-md:12px; --ag-r-lg:16px; --ag-r-xl:20px;
+  --ag-shadow-xs:0 1px 2px rgba(15,23,42,.05);
+  --ag-shadow-sm:0 1px 3px rgba(15,23,42,.06),0 1px 2px rgba(15,23,42,.04);
+  --ag-shadow-md:0 10px 24px -8px rgba(15,23,42,.12),0 2px 6px -2px rgba(15,23,42,.05);
+  --ag-shadow-lg:0 24px 56px -16px rgba(15,23,42,.22),0 6px 16px -6px rgba(15,23,42,.08);
+  --ag-shadow-blue:0 8px 20px -8px rgba(37,99,235,.55);
+  --ag-ring:0 0 0 4px rgba(37,99,235,.14);
+  --ag-ease:cubic-bezier(.2,.8,.2,1);
+}
+
+/* ── Base ─────────────────────────────────────────────────────────── */
+html{-webkit-text-size-adjust:100%}
+body{font-family:var(--ag-font);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
+::selection{background:var(--ag-blue-100);color:var(--ag-navy)}
+:focus-visible{outline:2px solid var(--ag-blue);outline-offset:2px}
+
+/* ── Logo oficial (LOGO NOVA.png, recortado sem alterar desenho nem cores) ── */
+.ag-logo{display:block;height:34px;width:auto;user-select:none}
+.ag-logo-lg{height:44px}
+.ag-logo-sm{height:28px}
+.ag-mark{display:block;width:36px;height:36px}
+
+/* ── Botões padronizados ──────────────────────────────────────────── */
+.ag-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;border-radius:var(--ag-r);padding:11px 18px;font:600 14.5px/1.2 var(--ag-font);cursor:pointer;text-decoration:none;white-space:nowrap;transition:background .15s var(--ag-ease),border-color .15s var(--ag-ease),color .15s var(--ag-ease),box-shadow .15s var(--ag-ease),transform .15s var(--ag-ease)}
+.ag-btn:active{transform:translateY(1px)}
+.ag-btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.ag-btn-primary{background:var(--ag-blue);color:#fff;box-shadow:var(--ag-shadow-xs)}
+.ag-btn-primary:hover{background:var(--ag-blue-hover);box-shadow:var(--ag-shadow-blue)}
+.ag-btn-secondary{background:var(--ag-blue-50);color:var(--ag-blue)}
+.ag-btn-secondary:hover{background:var(--ag-blue-100)}
+.ag-btn-outline{background:#fff;border-color:var(--ag-border);color:var(--ag-navy)}
+.ag-btn-outline:hover{border-color:var(--ag-border-strong);background:var(--ag-bg)}
+
+/* ── Selos de status ──────────────────────────────────────────────── */
+.ag-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;line-height:1.5}
+.ag-pill::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+
+/* ── Ícones de traço (SVG inline, herdam currentColor) ─────────────── */
+.ag-ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

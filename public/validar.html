@@ -5,35 +5,38 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AGEMOB · Verificação de Autenticidade</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" href="/img/favicon.png">
+<link rel="stylesheet" href="/css/agemob.css">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --navy:#04273B;--gold:#C9A227;--green:#067647;--red:#D92D20;
-  --ink:#101828;--ink2:#475467;--ink3:#98A2B3;
-  --line:#E4E7EC;--paper:#F8F9FB;--radius:16px;
+  --navy:var(--ag-navy);--navy2:var(--ag-blue-hover);--gold:var(--ag-blue);--gold2:var(--ag-sky);--ink:var(--ag-text);--ink2:var(--ag-text-2);--ink3:var(--ag-text-3);--paper:var(--ag-bg);--line:var(--ag-border);--green:var(--ag-success);--red:var(--ag-danger);--radius:var(--ag-r-lg);
 }
-body{font-family:'Inter',sans-serif;background:var(--paper);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
-header{background:var(--navy);padding:18px 24px;display:flex;align-items:center;gap:12px}
-.logo{display:flex;align-items:center;gap:10px;color:#fff;font-family:'Sora',sans-serif;font-weight:800;font-size:18px;text-decoration:none}
-.seal{width:32px;height:32px;border-radius:50%;background:var(--gold);color:var(--navy);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800}
-header p{color:rgba(255,255,255,.6);font-size:13px;margin-left:auto}
+body{font-family:var(--ag-font);background:var(--paper);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
+header{background:#fff;border-bottom:1px solid var(--line);padding:0 24px;height:64px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:10}
+.logo{display:flex;align-items:center;text-decoration:none}
+.logo img{height:28px;width:auto;display:block}
+header p{color:var(--ink3);font-size:13px;margin-left:auto}
+@media(max-width:520px){header p{display:none}}
 main{flex:1;max-width:640px;margin:40px auto;padding:0 20px;width:100%}
-.card{background:#fff;border-radius:var(--radius);padding:32px;box-shadow:0 1px 4px rgba(0,0,0,.08);border:1px solid var(--line)}
+.card{background:#fff;border-radius:var(--ag-r-xl);padding:32px;box-shadow:var(--ag-shadow-sm);border:1px solid var(--line)}
+@media(max-width:520px){.card{padding:24px 18px}}
 .status-ok{text-align:center;padding:20px 0 28px}
 .status-ok .icon{width:72px;height:72px;border-radius:50%;background:var(--green);color:#fff;font-size:32px;display:flex;align-items:center;justify-content:center;margin:0 auto 16px;animation:pop .4s cubic-bezier(.2,.8,.2,1)}
-.status-ok h2{font-family:'Sora',sans-serif;font-size:22px;font-weight:800;color:var(--green);margin-bottom:6px}
+.status-ok h2{font-family:var(--ag-font-display);font-size:22px;font-weight:800;color:var(--green);margin-bottom:6px}
 .status-ok p{color:var(--ink2);font-size:14px}
 .status-err{text-align:center;padding:20px 0 28px}
 .status-err .icon{width:72px;height:72px;border-radius:50%;background:var(--red);color:#fff;font-size:32px;display:flex;align-items:center;justify-content:center;margin:0 auto 16px}
-.status-err h2{font-family:'Sora',sans-serif;font-size:22px;font-weight:800;color:var(--red);margin-bottom:6px}
+.status-err h2{font-family:var(--ag-font-display);font-size:22px;font-weight:800;color:var(--red);margin-bottom:6px}
 .status-err p{color:var(--ink2);font-size:14px}
 .status-neutral{text-align:center;padding:20px 0 28px}
 .status-neutral .icon{width:72px;height:72px;border-radius:50%;background:#B45309;color:#fff;font-size:32px;display:flex;align-items:center;justify-content:center;margin:0 auto 16px}
-.status-neutral h2{font-family:'Sora',sans-serif;font-size:22px;font-weight:800;color:#B45309;margin-bottom:6px}
+.status-neutral h2{font-family:var(--ag-font-display);font-size:22px;font-weight:800;color:#B45309;margin-bottom:6px}
 .status-neutral p{color:var(--ink2);font-size:14px}
 .divider{border:none;border-top:1px solid var(--line);margin:20px 0}
-.row{display:flex;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--paper);gap:16px;font-size:14px}
+.row{display:flex;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line);gap:16px;font-size:14px}
 .row:last-child{border-bottom:none}
 .row span{color:var(--ink3);font-size:13px;min-width:160px;flex-shrink:0}
 .row b{color:var(--ink);text-align:right;word-break:break-all}
@@ -44,26 +47,27 @@ main{flex:1;max-width:640px;margin:40px auto;padding:0 20px;width:100%}
 .b-green{background:#ECFDF3;color:var(--green)}
 .b-red{background:#FEF3F2;color:var(--red)}
 .b-gold{background:#FFFAEB;color:#B45309}
-.b-gray{background:#F2F4F7;color:var(--ink2)}
+.b-gray{background:var(--ag-subtle);color:var(--ink2)}
 .loading{text-align:center;padding:40px;color:var(--ink3)}
-.loading .spin{width:36px;height:36px;border:3px solid var(--line);border-top-color:var(--navy);border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 12px}
+.loading .spin{width:36px;height:36px;border:3px solid var(--line);border-top-color:var(--ag-blue);border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 12px}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes pop{from{transform:scale(.8);opacity:0}to{transform:scale(1);opacity:1}}
 .legal{background:#F0FDF4;border:1px solid #A7F3D0;border-radius:10px;padding:14px 16px;margin-top:20px;font-size:13px;color:#065F46;line-height:1.6}
 .warning{background:#FFFAEB;border:1px solid #FCD34D;border-radius:10px;padding:14px 16px;margin-top:16px;font-size:13px;color:#92400E}
 footer{text-align:center;padding:24px;font-size:12px;color:var(--ink3)}
-footer a{color:var(--navy);font-weight:600;text-decoration:none}
+footer a{color:var(--ag-blue);font-weight:600;text-decoration:none}
 .manual-check{margin-top:28px}
 .manual-check label{font-size:13px;font-weight:600;color:var(--ink2);display:block;margin-bottom:8px}
 .manual-check .input-row{display:flex;gap:8px}
-.manual-check input{flex:1;padding:10px 14px;border:1.5px solid var(--line);border-radius:10px;font-size:14.5px;font-family:inherit;outline:none}
-.manual-check input:focus{border-color:var(--navy)}
-.manual-check button{padding:10px 20px;background:var(--navy);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer}
+.manual-check input{flex:1;min-width:0;padding:10px 14px;border:1px solid var(--ag-border-strong);border-radius:var(--ag-r);font-size:14.5px;font-family:inherit;outline:none}
+.manual-check input:focus{border-color:var(--ag-blue);box-shadow:var(--ag-ring)}
+.manual-check button{padding:10px 20px;background:var(--ag-blue);color:#fff;border:none;border-radius:var(--ag-r);font-size:14px;font-weight:600;cursor:pointer}
+.manual-check button:hover{background:var(--ag-blue-hover)}
 </style>
 </head>
 <body>
 <header>
-  <a href="/" class="logo"><div class="seal">A</div>AGEMOB</a>
+  <a href="/" class="logo" aria-label="agemob"><img src="/img/agemob-logo.png" alt="agemob" width="127" height="28"></a>
   <p>Verificação de autenticidade · Autorizações Imobiliárias</p>
 </header>
 
