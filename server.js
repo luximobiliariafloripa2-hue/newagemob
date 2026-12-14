@@ -3948,7 +3948,10 @@ const CONTATO_CORPORATE = lerContatoCorporate(process.env.CORPORATE_CONTACT_URL)
 // parcelasSemJuros: quantas parcelas têm a taxa absorvida pelo AGEMOB no checkout
 // (0 = taxas do parcelamento com o comprador). As páginas só anunciam
 // "sem juros" quando cobre as 12 parcelas.
-app.get('/api/config-publica', (_req, res) => res.json({ contatoCorporate: CONTATO_CORPORATE, authGoogle: !!googleOidc, parcelasSemJuros: infinitepay.parcelasSemJuros || 0 }));
+// pagamentoDisponivel=false (gateway desativado/sem credenciais): as páginas não
+// anunciam condições de parcelamento de uma compra que ainda não é possível.
+app.get('/api/config-publica', (_req, res) => res.json({ contatoCorporate: CONTATO_CORPORATE, authGoogle: !!googleOidc,
+  parcelasSemJuros: infinitepay.parcelasSemJuros || 0, pagamentoDisponivel: !!infinitepay.configurado }));
 
 // ═══════════════════════════════════════════════════════
 // PAGAMENTOS — InfinitePay (M9-02). Antes do catch-all.

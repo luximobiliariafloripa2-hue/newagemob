@@ -768,7 +768,7 @@ document.getElementById('cc_senha').addEventListener('keydown', e => {
 // calculados no servidor). Só textContent: nada do backend vira HTML.
 // "Sem juros" só aparece quando o AGEMOB absorve as taxas das 12 parcelas
 // (config-publica.parcelasSemJuros), nunca por padrão.
-let _planosPublicos = {}, _periodoPlanos = 'anual', _parcelasSemJuros = 0;
+let _planosPublicos = {}, _periodoPlanos = 'anual', _parcelasSemJuros = 0, _pagamentoDisponivel = true;
 const brlCentavos = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 function precoGrande(el, prefixo, centavos, sufixo){
@@ -795,7 +795,7 @@ function renderPlanos(){
       campo('de').textContent = 'De ' + brlCentavos(m.valorCentavos) + '/mês';
       if(semJuros) precoGrande(campo('preco'), '12x de ', a.parcelaReferenciaCentavos, '');
       else precoGrande(campo('preco'), '', a.parcelaReferenciaCentavos, '/mês');
-      campo('total').textContent = brlCentavos(a.valorCentavos) + ' por ano' + (semJuros ? ' · 12x sem juros no cartão' : ' · Pix ou até 12x no cartão');
+      campo('total').textContent = brlCentavos(a.valorCentavos) + ' por ano' + (!_pagamentoDisponivel ? '' : semJuros ? ' · 12x sem juros no cartão' : ' · Pix ou até 12x no cartão');
       campo('economia').textContent = 'Economize ' + brlCentavos(a.descontoCentavos) + ' por ano';
       campo('cta').textContent = 'Contratar ' + p.nome + ' Anual';
     } else {
@@ -814,11 +814,11 @@ function renderPlanos(){
   });
   const nota = document.getElementById('periodoNota');
   nota.textContent = _periodoPlanos === 'anual'
-    ? (semJuros ? 'Contratação de 12 meses · em até 12x sem juros no cartão.' : 'Contratação de 12 meses com pagamento único. No cartão, parcelamento em até 12x com acréscimo da operadora.')
+    ? (!_pagamentoDisponivel ? 'Contratação de 12 meses com pagamento único.' : semJuros ? 'Contratação de 12 meses · em até 12x sem juros no cartão.' : 'Contratação de 12 meses com pagamento único. No cartão, parcelamento em até 12x com acréscimo da operadora.')
     : 'Pagamento mensal, renovado quando você quiser.';
   const rodape = document.getElementById('planosRodape');
-  rodape.textContent = 'Plano anual: contratação de 12 meses com pagamento único (Pix ou cartão'
-    + (semJuros ? ', em até 12x sem juros' : ', em até 12x com acréscimo da operadora') + '). '
+  rodape.textContent = 'Plano anual: contratação de 12 meses com pagamento único'
+    + (!_pagamentoDisponivel ? '. ' : ' (Pix ou cartão' + (semJuros ? ', em até 12x sem juros' : ', em até 12x com acréscimo da operadora') + '). ')
     + 'Os limites de autorizações são mensais e renovados todo mês. Não há renovação automática nem cobrança recorrente.';
 }
 
@@ -861,6 +861,7 @@ async function carregarPlanosPublicos(){
   } catch(e) { return; }
   if(!Array.isArray(planos) || !planos.length) return;
   _parcelasSemJuros = Number.isInteger(cfg.parcelasSemJuros) ? cfg.parcelasSemJuros : 0;
+  _pagamentoDisponivel = cfg.pagamentoDisponivel !== false;
   _planosPublicos = {};
   planos.forEach(p => { if(p && typeof p.slug === 'string' && p.condicoes && p.condicoes.mensal) _planosPublicos[p.slug] = p; });
   // Sem nenhum plano anual cadastrado: some o seletor e fica o mensal.

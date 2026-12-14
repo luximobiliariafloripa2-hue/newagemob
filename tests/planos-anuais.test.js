@@ -171,6 +171,7 @@ test('contratação anual ponta a ponta', { timeout: 240000 }, async (t) => {
     assert.deepEqual(pub.map(p => [p.slug, p.condicoes.anual.valorCentavos, p.condicoes.anual.descontoCentavos, p.condicoes.anual.parcelaReferenciaCentavos]),
       [['start', 38280, 9600, 3190], ['pro', 57480, 14400, 4790], ['prime', 76680, 19200, 6390]]);
     assert.equal((await api('GET', '/api/config-publica')).j.parcelasSemJuros, 12, 'anual em 12x sem juros (decisão aprovada)');
+    assert.equal((await api('GET', '/api/config-publica')).j.pagamentoDisponivel, true);
     assert.equal(planos.length, 3);
     assert.ok(planos.every(p => p.condicoes.anual && p.parcelasSemJuros === 12));
   });
@@ -298,7 +299,10 @@ test('sem juros desligável (INFINITEPAY_PARCELAS_SEM_JUROS=0) e nunca prometido
   assert.equal(ipf.estado.links.at(-1).options.assured_installments, 0);
   // Gateway desativado (homologação): nada a cobrar, nada prometido.
   const off = await subir(t, ipf.url, { INFINITEPAY_DESATIVADO: 'true' });
-  assert.equal((await off.api('GET', '/api/config-publica')).j.parcelasSemJuros, 0);
+  const cfgOff = (await off.api('GET', '/api/config-publica')).j;
+  assert.deepEqual([cfgOff.parcelasSemJuros, cfgOff.pagamentoDisponivel], [0, false]);
+  // Preços e modalidades continuam publicados com o gateway desativado.
+  assert.equal((await off.api('GET', '/api/planos/publicos')).j.find(p => p.slug === 'pro').condicoes.anual.valorCentavos, 57480);
   // Valor inválido: o servidor recusa subir (falha fechada).
   await assert.rejects(subir(t, ipf.url, { INFINITEPAY_PARCELAS_SEM_JUROS: '13' }), /servidor encerrou|INFINITEPAY/);
 });

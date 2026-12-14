@@ -106,6 +106,7 @@ let planos = [];
 let planoSelecionado = null;
 let periodo = 'anual';
 let vigente = null;
+let pagamentoDisponivel = true;
 
 function mostrarErro(msg){
   document.getElementById('configWarning').innerHTML = `<div class="alert alert-err">${esc(msg)}</div>`;
@@ -121,6 +122,8 @@ async function init(){
       fetch('/api/pagamentos/planos', { headers: Auth.headers() }),
       fetch('/api/minha-assinatura', { headers: Auth.headers() })
     ]);
+    try { const cfg = await (await fetch('/api/config-publica')).json(); pagamentoDisponivel = cfg.pagamentoDisponivel !== false; } catch(e) {}
+    if(!pagamentoDisponivel) document.getElementById('configWarning').innerHTML = '<div class="alert alert-warn">A contratação online está temporariamente indisponível. Você pode conferir planos e valores; o pagamento será liberado em breve.</div>';
     if(r.status === 401){ window.location.href = '/login'; return; }
     if(r.status === 403){ throw new Error('Somente o titular da conta pode contratar o plano.'); }
     const d = await r.json();
@@ -190,7 +193,7 @@ function renderResumo(){
   }
   html += linha('Valor total', brl(c.valorCentavos), 'total');
   html += linha('Forma de pagamento', 'Pix ou cartão de crédito');
-  if(anual){
+  if(anual && pagamentoDisponivel){
     html += linha('Parcelamento no cartão', semJuros()
       ? 'Até 12x de ' + brl(c.parcelaReferenciaCentavos) + ' sem juros'
       : 'Até 12x, com acréscimo da operadora');
@@ -209,8 +212,8 @@ function renderResumo(){
   document.getElementById('condicoes').style.display = 'block';
 
   const btn = document.getElementById('btnPagar');
-  btn.disabled = false;
-  btn.textContent = 'Ir para o pagamento · ' + brl(c.valorCentavos) + ' →';
+  btn.disabled = !pagamentoDisponivel;
+  btn.textContent = pagamentoDisponivel ? 'Ir para o pagamento · ' + brl(c.valorCentavos) + ' →' : 'Pagamento temporariamente indisponível';
 }
 
 function selecionarPlano(i){
