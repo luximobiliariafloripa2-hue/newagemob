@@ -95,7 +95,16 @@ const Auth = {
   token: localStorage.getItem('agemob_token'),
   headers() { return { 'Content-Type':'application/json', 'Authorization': `Bearer ${this.token}` }; }
 };
-if(!Auth.token) window.location.href = '/login';
+// Sem sessão (ou sessão expirada): volta ao login preservando o plano e a
+// periodicidade escolhidos, para retomar a contratação após entrar.
+function irParaLogin(){
+  const q = new URLSearchParams(window.location.search);
+  const slug = q.get('plano');
+  let destino = '/login';
+  if(slug && /^[a-z0-9-]{1,40}$/.test(slug)) destino += '?contratar=' + encodeURIComponent(slug) + '&periodo=' + (q.get('periodo') === 'anual' ? 'anual' : 'mensal');
+  window.location.href = destino;
+}
+if(!Auth.token) irParaLogin();
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brl = (centavos) => (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -125,8 +134,8 @@ async function init(){
       fetch('/api/minha-assinatura', { headers: Auth.headers() })
     ]);
     try { const cfg = await (await fetch('/api/config-publica')).json(); pagamentoDisponivel = cfg.pagamentoDisponivel !== false; } catch(e) {}
-    if(!pagamentoDisponivel) document.getElementById('configWarning').innerHTML = '<div class="alert alert-warn">A contratação online está temporariamente indisponível. Você pode conferir planos e valores; o pagamento será liberado em breve.</div>';
-    if(r.status === 401){ window.location.href = '/login'; return; }
+    if(!pagamentoDisponivel) document.getElementById('configWarning').innerHTML = '<div class="alert alert-warn"><b>Pagamento temporariamente indisponível.</b> Nenhuma cobrança será feita e o plano escolhido ainda não está ativo. Você pode conferir o resumo e os valores; a contratação poderá ser concluída por esta página assim que o pagamento for liberado.</div>';
+    if(r.status === 401){ localStorage.removeItem('agemob_token'); localStorage.removeItem('agemob_user'); irParaLogin(); return; }
     if(r.status === 403){ throw new Error('Somente o titular da conta pode contratar o plano.'); }
     const d = await r.json();
     if(!r.ok) throw new Error(d.erro || 'Erro ao carregar planos.');

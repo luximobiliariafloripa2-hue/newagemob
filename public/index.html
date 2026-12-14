@@ -285,6 +285,7 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin-bot
     </div>
     <h2>Acesso ao Painel</h2>
     <p class="sub">Entre com suas credenciais para acessar o painel da imobiliária.</p>
+    <div id="loginContratacao" class="hidden" role="status" style="border:1.5px solid var(--brand);background:#F8F9FB;border-radius:10px;padding:11px 14px;font-size:13.5px;color:var(--ink);margin:-4px 0 16px"></div>
     <div class="field">
       <label>E-mail</label>
       <input type="text" id="loginEmail" placeholder="usuário" onkeydown="if(event.key==='Enter')doLogin()">
@@ -1454,7 +1455,55 @@ function checkAuth(){
     else iniciarAtualizacaoRealtime();
   } else {
     document.getElementById('viewLogin').classList.remove('hidden');
+    mostrarAvisoContratacao();
   }
+}
+
+/* ================= CONTRATAÇÃO EM ANDAMENTO =================
+ * "Contratar <plano>" na landing com conta já existente: /login?contratar=<slug>&periodo=<mensal|anual>.
+ * A escolha fica na aba (sessionStorage, 2 h) e, após o login do titular, segue
+ * para o resumo no checkout. Só identifica a escolha: plano, preço e ativação
+ * continuam decididos no servidor (plano pago só após pagamento confirmado). */
+const CHAVE_CONTRATACAO = 'agemob_contratacao';
+function intencaoContratacao(){
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const slug = q.get('contratar');
+    if (slug && /^[a-z0-9-]{1,40}$/.test(slug)) {
+      sessionStorage.setItem(CHAVE_CONTRATACAO, JSON.stringify({ plano: slug, periodo: q.get('periodo') === 'anual' ? 'anual' : 'mensal', em: Date.now() }));
+      history.replaceState(null, '', window.location.pathname);
+    }
+    const i = JSON.parse(sessionStorage.getItem(CHAVE_CONTRATACAO) || 'null');
+    if (!i || typeof i.plano !== 'string' || !/^[a-z0-9-]{1,40}$/.test(i.plano) || !(Date.now() - i.em < 2 * 60 * 60 * 1000)) {
+      sessionStorage.removeItem(CHAVE_CONTRATACAO);
+      return null;
+    }
+    return { plano: i.plano, periodo: i.periodo === 'anual' ? 'anual' : 'mensal' };
+  } catch(e) { return null; }
+}
+function mostrarAvisoContratacao(){
+  const i = intencaoContratacao();
+  const el = document.getElementById('loginContratacao');
+  if (!el) return;
+  if (!i) { el.classList.add('hidden'); return; }
+  const nome = i.plano.charAt(0).toUpperCase() + i.plano.slice(1);
+  el.textContent = '';
+  const b = document.createElement('b'); b.textContent = nome + (i.periodo === 'anual' ? ' · Anual' : ' · Mensal');
+  el.append('Entre para continuar a contratação do plano ', b, '.');
+  el.classList.remove('hidden');
+}
+// Retorna true se redirecionou para o checkout. Só o titular (admin) contrata;
+// outro papel descarta a intenção e segue para o painel normalmente.
+function seguirParaContratacao(){
+  const i = intencaoContratacao();
+  if (!i) return false;
+  try { sessionStorage.removeItem(CHAVE_CONTRATACAO); } catch(e) {}
+  if (Auth.user?.role !== 'admin') {
+    if (typeof showToast === 'function') showToast('Somente o titular da conta pode contratar um plano.', 'error');
+    return false;
+  }
+  window.location.href = '/checkout.html?plano=' + encodeURIComponent(i.plano) + '&periodo=' + encodeURIComponent(i.periodo);
+  return true;
 }
 
 /** Realiza o login via API */
@@ -1470,6 +1519,7 @@ async function doLogin(){
     const d = await r.json();
     if (!r.ok) throw new Error(d.erro || 'Credenciais inválidas.');
     Auth.save(d.token, d.user);
+    if (seguirParaContratacao()) return;
     document.getElementById('agencyName').textContent = d.user?.imobiliaria?.nome || d.user?.nome || 'AGEMOB';
     document.getElementById('viewLogin').classList.add('hidden');
     errEl.style.display = 'none';

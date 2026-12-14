@@ -1534,7 +1534,10 @@ async function emitirSessaoUsuario(user) {
 // (plano 'trial' de db.planos). O plano escolhido na landing não é aplicado.
 app.post('/api/cadastro', async (req, res) => {
   try {
-    const { tipoCliente, nome, cnpj, cpf, creci, responsavel, email, telefone, whatsapp, senha } = req.body;
+    const { tipoCliente, nome, cnpj, cpf, creci, responsavel, email, telefone, whatsapp, senha, intencao } = req.body;
+    // Veio de "Contratar <plano>": só muda o texto do e-mail de boas-vindas.
+    // A conta nasce igual (trial); o plano pago só vale após pagamento confirmado.
+    const paraContratar = intencao === 'contratar';
     const tipo = tipoCliente === 'corretor'
       ? 'corretor'
       : 'imobiliaria';
@@ -1560,7 +1563,7 @@ app.post('/api/cadastro', async (req, res) => {
     if (!criada) return res.status(503).json({ erro: 'Cadastro temporariamente indisponível. Tente novamente mais tarde.' });
     const { usuario, imob, acesso, planoTrial, slug, imobId } = criada;
 
-    await log('cadastro', `Novo cliente via landing (${tipo}): ${nome} (${email}) — trial`);
+    await log('cadastro', `Novo cliente via landing (${tipo}): ${nome} (${email}) — trial${paraContratar ? ' (contratação iniciada)' : ''}`);
 
     const token = jwt.sign({
       userId:usuario._id, nome:usuario.nome, email:usuario.email,
@@ -1572,7 +1575,7 @@ app.post('/api/cadastro', async (req, res) => {
       user:{ _id:usuario._id, nome:usuario.nome, email:usuario.email, role:'admin', imobiliariaId:imobId, imobiliariaSlug:slug, imobiliaria:imob },
       imobiliaria:{ nome, slug, plano: planoTrial.nome, limite: acesso.trial.limite, trialExpiracao: acesso.trial.expiraEm }
     });
-    enviarBoasVindas({ email: usuario.email, responsavel, nomeConta: nome, tipo, imobiliariaId: imobId, baseUrl: getBaseUrl(req) });
+    enviarBoasVindas({ email: usuario.email, responsavel, nomeConta: nome, tipo, imobiliariaId: imobId, baseUrl: getBaseUrl(req), paraContratar });
   } catch(e) {
     // criarContaTrial já desfez o que criou; nunca devolve token de conta parcial.
     res.status(500).json({ erro: 'Falha ao criar conta. Tente novamente.' });
@@ -3914,12 +3917,14 @@ app.post('/api/auth/redefinir-senha', async (req, res) => {
 // ═══════════════════════════════════════════════════════
 // BOAS-VINDAS (M9-04) — só cadastro pela landing; assíncrono, nunca afeta o cadastro
 // ═══════════════════════════════════════════════════════
-async function enviarBoasVindas({ email, responsavel, nomeConta, tipo, imobiliariaId, baseUrl }) {
+async function enviarBoasVindas({ email, responsavel, nomeConta, tipo, imobiliariaId, baseUrl, paraContratar = false }) {
   try {
     if (!process.env.BREVO_API_KEY || !process.env.BREVO_SENDER) return;
     const saudacao = `Olá, ${responsavel}!`;
     const conta = tipo === 'corretor' ? 'Sua conta no AGEMOB está pronta.' : `A conta da ${nomeConta} no AGEMOB está pronta.`;
-    const trial = 'Seu teste grátis começou: 1 autorização grátis ou 7 dias, o que acontecer primeiro.';
+    const trial = paraContratar
+      ? 'Para ativar o plano escolhido, conclua o pagamento em Contratar plano, no painel. O plano é ativado assim que o pagamento for confirmado.'
+      : 'Seu teste grátis começou: 1 autorização grátis ou 7 dias, o que acontecer primeiro.';
     const texto = `${saudacao}\n\n${conta}\n\n${trial}\n\nAcesse: ${baseUrl}/login\n\nEquipe AGEMOB`;
     const html = [saudacao, conta, trial].map(t => `<p>${escaparHtmlEmail(t)}</p>`).join('')
       + `<p>Acesse: <a href="${escaparHtmlEmail(baseUrl + '/login')}">${escaparHtmlEmail(baseUrl + '/login')}</a></p><p>Equipe AGEMOB</p>`;

@@ -150,6 +150,17 @@ footer a{color:var(--gold2);font-weight:600}
 .sucesso-box h3{font-size:20px;color:var(--navy);margin-bottom:8px}
 .sucesso-box p{font-size:14px;color:var(--ink2)}
 .trial-badge{background:linear-gradient(135deg,var(--gold),#b8860b);color:#fff;border-radius:10px;padding:12px 16px;font-size:13.5px;font-weight:600;margin-bottom:20px;text-align:center}
+/* Cadastro para contratar: identifica o plano escolhido, sem selo de teste grátis */
+.plano-escolhido{display:none;align-items:center;justify-content:space-between;gap:12px;border:1.5px solid var(--navy);background:var(--paper);border-radius:12px;padding:12px 16px;margin-bottom:20px}
+.plano-escolhido .pe-rot{font-size:11.5px;font-weight:700;color:var(--ink3);text-transform:uppercase;letter-spacing:.4px}
+.plano-escolhido .pe-nome{font-family:'Sora',sans-serif;font-size:16px;font-weight:800;color:var(--navy);margin-top:2px}
+.plano-escolhido .pe-preco{font-size:14px;font-weight:700;color:var(--ink);text-align:right;white-space:nowrap}
+.plano-escolhido .pe-preco small{display:block;font-size:11.5px;font-weight:500;color:var(--ink2)}
+.aviso-pagamento{display:none;font-size:13px;line-height:1.5;color:#92400E;background:#FFFAEB;border:1px solid #FCD34D;border-radius:10px;padding:10px 14px;margin-bottom:18px}
+.modo-contratar .plano-escolhido{display:flex}
+.modo-contratar .trial-badge{display:none}
+.modo-contratar.pagamento-indisponivel .aviso-pagamento{display:block}
+@media(max-width:480px){.modal{padding:24px 18px}.plano-escolhido{flex-direction:column;align-items:flex-start}.plano-escolhido .pe-preco{text-align:left}}
 </style>
 </head>
 <body>
@@ -527,14 +538,16 @@ footer a{color:var(--gold2);font-weight:600}
 
 <!-- MODAL DE CADASTRO -->
 <div class="overlay" id="modalCadastro">
-  <div class="modal">
+  <div class="modal" id="modalBox">
 
     <!-- TELA 0: Escolha do tipo -->
     <div id="telaEscolha">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px">
-        <h2>Criar conta grátis</h2>
+        <h2 id="tituloCadastro">Criar conta grátis</h2>
         <button onclick="fecharCadastro()" style="border:none;background:none;font-size:22px;cursor:pointer;color:var(--ink3);line-height:1">✕</button>
       </div>
+      <div class="plano-escolhido" data-plano-escolhido></div>
+      <div class="aviso-pagamento" role="status">O pagamento online está temporariamente indisponível. Você pode criar sua conta agora; a contratação será concluída quando o pagamento for liberado.</div>
       <p class="sub" style="margin-bottom:20px">Como você vai usar o AGEMOB?</p>
       <div style="display:flex;flex-direction:column;gap:12px">
         <div onclick="escolherTipo('imobiliaria')" style="border:1.5px solid var(--line);border-radius:14px;padding:20px;cursor:pointer;transition:.15s;display:flex;align-items:center;gap:16px" onmouseover="this.style.borderColor='var(--navy)'" onmouseout="this.style.borderColor='var(--line)'">
@@ -555,7 +568,7 @@ footer a{color:var(--gold2);font-weight:600}
         </div>
       </div>
       <p style="text-align:center;font-size:13px;color:var(--ink3);margin-top:18px">
-        Já tem conta? <a href="/login" style="color:var(--navy);font-weight:600">Fazer login</a>
+        Já tem conta? <a href="/login" onclick="irParaLogin(event)" style="color:var(--navy);font-weight:600">Fazer login</a>
       </p>
     </div>
 
@@ -570,6 +583,8 @@ footer a{color:var(--gold2);font-weight:600}
       </div>
       <p class="sub">Preencha os dados da sua imobiliária.</p>
       <div class="trial-badge">🎁 Teste grátis — sem cartão de crédito</div>
+      <div class="plano-escolhido" data-plano-escolhido></div>
+      <div class="aviso-pagamento" role="status">Pagamento online temporariamente indisponível: sua conta será criada, mas a contratação só é concluída quando o pagamento for liberado.</div>
       <div class="erro-msg" id="erroMsgImob"></div>
       <div class="grid2">
         <div class="field" style="grid-column:1/-1"><label>Nome da imobiliária *</label><input id="c_nome" placeholder="Ex.: Imobiliária ABC"></div>
@@ -594,6 +609,8 @@ footer a{color:var(--gold2);font-weight:600}
       </div>
       <p class="sub">Preencha seus dados pessoais.</p>
       <div class="trial-badge">🎁 Teste grátis — sem cartão de crédito</div>
+      <div class="plano-escolhido" data-plano-escolhido></div>
+      <div class="aviso-pagamento" role="status">Pagamento online temporariamente indisponível: sua conta será criada, mas a contratação só é concluída quando o pagamento for liberado.</div>
       <div class="erro-msg" id="erroMsgCorretor"></div>
       <div class="grid2">
         <div class="field" style="grid-column:1/-1"><label>Nome completo *</label><input id="cc_nome" placeholder="Ex.: João da Silva"></div>
@@ -609,10 +626,9 @@ footer a{color:var(--gold2);font-weight:600}
     <!-- Sucesso -->
     <div class="sucesso-box" id="sucessoCadastro">
       <div class="check">✓</div>
-      <h3>Conta criada com sucesso!</h3>
-      <p>Sua conta está configurada.<br>Seu <b>teste grátis</b>: 1 autorização ou 7 dias, o que acontecer primeiro.</p>
-      <button class="btn btn-gold btn-lg" id="btnContratarEscolhido" style="margin-top:24px;width:100%;display:none" onclick="irParaCheckoutEscolhido()"></button>
-      <button class="btn btn-primary btn-lg" style="margin-top:12px;width:100%" onclick="irParaPainel()">Acessar o painel →</button>
+      <h3 id="sucessoTitulo">Conta criada com sucesso!</h3>
+      <p id="sucessoTexto">Sua conta está configurada.<br>Seu <b>teste grátis</b>: 1 autorização ou 7 dias, o que acontecer primeiro.</p>
+      <button class="btn btn-primary btn-lg" id="btnIrPainel" style="margin-top:24px;width:100%" onclick="irParaPainel()">Acessar o painel →</button>
     </div>
   </div>
 </div>
@@ -658,14 +674,70 @@ async function sessaoTitularValida(){
   } catch(e) { return false; }
 }
 
+// Intenção de contratação (plano + periodicidade) guardada na aba: sobrevive
+// ao cadastro e ao login. Só identifica a escolha; preço, plano e ativação
+// continuam decididos no servidor (o plano pago só vale após pagamento confirmado).
+const CHAVE_CONTRATACAO = 'agemob_contratacao';
+function urlCheckout(plano, periodo){
+  return '/checkout.html?plano=' + encodeURIComponent(plano) + '&periodo=' + encodeURIComponent(periodo === 'anual' ? 'anual' : 'mensal');
+}
+function guardarIntencao(plano, periodo){
+  try { sessionStorage.setItem(CHAVE_CONTRATACAO, JSON.stringify({ plano, periodo: periodo === 'anual' ? 'anual' : 'mensal', em: Date.now() })); } catch(e) {}
+}
+function limparIntencao(){ try { sessionStorage.removeItem(CHAVE_CONTRATACAO); } catch(e) {} }
+
+// Modo do cadastro: 'contratar' (veio de "Contratar <plano>") ou teste grátis.
+function aplicarModoCadastro(){
+  const slug = window._planoEscolhido;
+  const contratar = !!slug;
+  const box = document.getElementById('modalBox');
+  box.classList.toggle('modo-contratar', contratar);
+  box.classList.toggle('pagamento-indisponivel', contratar && !_pagamentoDisponivel);
+  document.getElementById('tituloCadastro').textContent = contratar ? 'Criar conta para contratar' : 'Criar conta grátis';
+  const rotuloBtn = contratar ? 'Criar conta e continuar →' : 'Criar minha conta →';
+  document.getElementById('btnCadastrar').textContent = rotuloBtn;
+  document.getElementById('btnCadastrarCorretor').textContent = rotuloBtn;
+  if(!contratar) return;
+  // Preços só se os planos públicos já carregaram; senão, só o nome.
+  const plano = _planosPublicos[slug];
+  const anual = window._periodoEscolhido === 'anual';
+  const c = plano ? (anual && plano.condicoes.anual ? plano.condicoes.anual : plano.condicoes.mensal) : null;
+  const nomePlano = plano ? plano.nome : slug.charAt(0).toUpperCase() + slug.slice(1);
+  document.querySelectorAll('[data-plano-escolhido]').forEach(el => {
+    el.textContent = '';
+    const esq = document.createElement('div');
+    const rot = document.createElement('div'); rot.className = 'pe-rot'; rot.textContent = 'Plano escolhido';
+    const nome = document.createElement('div'); nome.className = 'pe-nome'; nome.textContent = nomePlano + ((c ? c.periodicidade === 'anual' : anual) ? ' · Anual' : ' · Mensal');
+    esq.append(rot, nome);
+    el.append(esq);
+    if(!c) return;
+    const dir = document.createElement('div'); dir.className = 'pe-preco';
+    dir.append(brlCentavos(c.periodicidade === 'anual' ? c.parcelaReferenciaCentavos : c.valorCentavos) + '/mês');
+    const det = document.createElement('small'); det.textContent = c.periodicidade === 'anual' ? brlCentavos(c.valorCentavos) + ' por 12 meses' : 'Pagamento mensal';
+    dir.append(det);
+    el.append(dir);
+  });
+}
+
+// plano definido = caminho de contratação; sem plano = teste grátis.
 async function abrirCadastro(plano){
   if(plano && await sessaoTitularValida()){
-    window.location.href = '/checkout.html?plano=' + encodeURIComponent(plano) + '&periodo=' + encodeURIComponent(window._periodoEscolhido || 'mensal');
+    window.location.href = urlCheckout(plano, window._periodoEscolhido);
     return;
   }
-  if(plano) window._planoEscolhido = plano;
+  window._planoEscolhido = plano || null;
+  if(plano) guardarIntencao(plano, window._periodoEscolhido);
+  else limparIntencao();
+  aplicarModoCadastro();
   document.getElementById('modalCadastro').classList.add('open');
   mostrar('telaEscolha');
+}
+
+// "Já tem conta?": no caminho de contratação, o login retoma o plano escolhido.
+function irParaLogin(ev){
+  if(!window._planoEscolhido) return;
+  ev.preventDefault();
+  window.location.href = '/login?contratar=' + encodeURIComponent(window._planoEscolhido) + '&periodo=' + encodeURIComponent(window._periodoEscolhido === 'anual' ? 'anual' : 'mensal');
 }
 function fecharCadastro(){ document.getElementById('modalCadastro').classList.remove('open'); }
 
@@ -715,7 +787,7 @@ async function cadastrar(tipo){
     erroEl.style.display='none';
     if(!nome||!cnpj||!creci||!resp||!tel||!email||!senha){erroEl.textContent='Preencha todos os campos obrigatórios.';erroEl.style.display='block';return;}
     if(senha.length<6){erroEl.textContent='A senha deve ter pelo menos 6 caracteres.';erroEl.style.display='block';return;}
-    payload={tipoCliente:'imobiliaria',nome,cnpj,creci,responsavel:resp,email,senha,telefone:tel,whatsapp:tel,plano:window._planoEscolhido||'start'};
+    payload={tipoCliente:'imobiliaria',nome,cnpj,creci,responsavel:resp,email,senha,telefone:tel,whatsapp:tel,plano:window._planoEscolhido||'start',intencao:window._planoEscolhido?'contratar':'teste'};
   } else {
     // tipo === 'corretor'
     erroEl=document.getElementById('erroMsgCorretor'); btnId='btnCadastrarCorretor';
@@ -728,33 +800,45 @@ async function cadastrar(tipo){
     erroEl.style.display='none';
     if(!nome||!cpf||!creci||!tel||!email||!senha){erroEl.textContent='Preencha todos os campos obrigatórios.';erroEl.style.display='block';return;}
     if(senha.length<6){erroEl.textContent='A senha deve ter pelo menos 6 caracteres.';erroEl.style.display='block';return;}
-    payload={tipoCliente:'corretor',nome,cpf,creci,responsavel:nome,email,senha,telefone:tel,whatsapp:tel,plano:window._planoEscolhido||'start'};
+    payload={tipoCliente:'corretor',nome,cpf,creci,responsavel:nome,email,senha,telefone:tel,whatsapp:tel,plano:window._planoEscolhido||'start',intencao:window._planoEscolhido?'contratar':'teste'};
   }
   const btn=document.getElementById(btnId);
   btn.disabled=true; btn.textContent='Criando conta…';
   try {
     const r=await fetch('/api/cadastro',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const d=await r.json();
-    if(!r.ok) throw new Error(d.erro||'Erro ao criar conta.');
+    if(!r.ok){
+      // E-mail já cadastrado no caminho de contratação: nada é criado de novo;
+      // oferece o login, que retoma o mesmo plano.
+      if(r.status===422 && window._planoEscolhido && /cadastrado/i.test(d.erro||'')){
+        erroEl.textContent='Este e-mail já tem conta no AGEMOB. ';
+        const a=document.createElement('a'); a.href='/login'; a.textContent='Entre para continuar a contratação →';
+        a.style.cssText='color:var(--navy);text-decoration:underline'; a.addEventListener('click', irParaLogin);
+        erroEl.append(a); erroEl.style.display='block'; SoundManager.error();
+        return;
+      }
+      throw new Error(d.erro||'Erro ao criar conta.');
+    }
     _tokenCadastro=d.token;
     localStorage.setItem('agemob_token',d.token);
     localStorage.setItem('agemob_user',JSON.stringify(d.user||{nome:payload.responsavel,email:payload.email,role:'admin'}));
-    SoundManager.success(); mostrar('sucessoCadastro');
-    const bEsc = document.getElementById('btnContratarEscolhido');
-    if(window._planoEscolhido && _planosPublicos[window._planoEscolhido]){
-      const p = _planosPublicos[window._planoEscolhido];
-      bEsc.textContent = 'Contratar ' + p.nome + (window._periodoEscolhido === 'anual' ? ' Anual' : '') + ' agora →';
-      bEsc.style.display = '';
+    SoundManager.success();
+    if(window._planoEscolhido){
+      // Caminho pago: direto para o resumo da contratação, com o plano escolhido.
+      limparIntencao();
+      document.getElementById('sucessoTitulo').textContent='Conta criada!';
+      document.getElementById('sucessoTexto').textContent='Abrindo o resumo da sua contratação…';
+      document.getElementById('btnIrPainel').style.display='none';
+      mostrar('sucessoCadastro');
+      window.location.href = urlCheckout(window._planoEscolhido, window._periodoEscolhido);
+      return;
     }
+    mostrar('sucessoCadastro');
   } catch(e){
     erroEl.textContent=e.message; erroEl.style.display='block'; SoundManager.error();
   } finally {
-    btn.disabled=false; btn.textContent='Criar minha conta →';
+    btn.disabled=false; btn.textContent=window._planoEscolhido ? 'Criar conta e continuar →' : 'Criar minha conta →';
   }
-}
-
-function irParaCheckoutEscolhido(){
-  window.location.href = '/checkout.html?plano=' + encodeURIComponent(window._planoEscolhido || '') + '&periodo=' + encodeURIComponent(window._periodoEscolhido || 'mensal');
 }
 
 function irParaPainel(){
@@ -872,6 +956,7 @@ async function carregarPlanosPublicos(){
   // Sem nenhum plano anual cadastrado: some o seletor e fica o mensal.
   if(!temAnual()){ document.getElementById('periodoSeletor').style.display = 'none'; _periodoPlanos = 'mensal'; }
   selecionarPeriodo(_periodoPlanos);
+  if(window._planoEscolhido) aplicarModoCadastro();
 }
 carregarPlanosPublicos();
 posicionarIndicador();
