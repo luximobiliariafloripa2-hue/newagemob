@@ -41,6 +41,7 @@ const { carregarConfiguracao: carregarConfiguracaoGoogle, criarGoogleOidc } = re
 const rotasAuthGoogle = require('./routes/authGoogle');
 const logoTenant = require('./services/logoTenant');
 const { configurarBackup } = require('./src/services/backup');
+const { PLANOS_PADRAO, aplicarTabelaPrecos } = require('./src/services/planos/TabelaPrecos');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -214,17 +215,13 @@ async function seed() {
   // Planos padrão
   const planoCount = await db.planos.count({});
   if (planoCount === 0) {
-    for (const p of [
-      { slug:'trial',     nome:'Trial',     limite:1,   valorMensal:0,     maxUsuarios:1,  ativo:true },
-      { slug:'start',     nome:'Start',     limite:10,  valorMensal:29.90, maxUsuarios:1,  ativo:true },
-      { slug:'pro',       nome:'Pro',       limite:25,  valorMensal:49.90, maxUsuarios:2,  ativo:true },
-      { slug:'prime',     nome:'Prime',     limite:40,  valorMensal:79.90, maxUsuarios:5,  ativo:true },
-      { slug:'corporate', nome:'Corporate', limite:-1,  valorMensal:0,     maxUsuarios:-1, ativo:true },
-      { slug:'enterprise',nome:'Enterprise',limite:100, valorMensal:0,     maxUsuarios:-1, ativo:true },
-      { slug:'unlimited', nome:'Unlimited', limite:-1,  valorMensal:0,     maxUsuarios:-1, ativo:true }
-    ]) await db.planos.insert({ ...p, criadoEm: new Date().toISOString() });
+    for (const p of PLANOS_PADRAO) await db.planos.insert({ ...p, criadoEm: new Date().toISOString() });
     console.log('  ✓ Planos criados');
   }
+  // Reajuste da tabela de preços (uma vez por versão; só db.planos e só
+  // preço ainda igual ao da tabela anterior). Ver src/services/planos/TabelaPrecos.js.
+  const tabela = await aplicarTabelaPrecos(db, log);
+  if (tabela.alterados.length) console.log(`  ✓ Tabela de preços aplicada: ${tabela.alterados.join(', ')}`);
 
   // Pacotes de créditos padrão
   const pacoteCount = await db.pacotes.count({});
