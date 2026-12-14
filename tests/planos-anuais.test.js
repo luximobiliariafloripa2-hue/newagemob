@@ -170,9 +170,9 @@ test('contratação anual ponta a ponta', { timeout: 240000 }, async (t) => {
     const pub = (await api('GET', '/api/planos/publicos')).j;
     assert.deepEqual(pub.map(p => [p.slug, p.condicoes.anual.valorCentavos, p.condicoes.anual.descontoCentavos, p.condicoes.anual.parcelaReferenciaCentavos]),
       [['start', 38280, 9600, 3190], ['pro', 57480, 14400, 4790], ['prime', 76680, 19200, 6390]]);
-    assert.equal((await api('GET', '/api/config-publica')).j.parcelasSemJuros, 0, 'sem juros desligado por padrão');
+    assert.equal((await api('GET', '/api/config-publica')).j.parcelasSemJuros, 12, 'anual em 12x sem juros (decisão aprovada)');
     assert.equal(planos.length, 3);
-    assert.ok(planos.every(p => p.condicoes.anual && p.parcelasSemJuros === 0));
+    assert.ok(planos.every(p => p.condicoes.anual && p.parcelasSemJuros === 12));
   });
 
   let ordemAnual;
@@ -183,7 +183,7 @@ test('contratação anual ponta a ponta', { timeout: 240000 }, async (t) => {
     ordemAnual = r.j.orderNsu;
     const link = ipf.estado.links.at(-1);
     assert.deepEqual(link.items, [{ quantity: 1, price: 38280, description: 'AGEMOB — Plano Start anual (12 meses)' }]);
-    assert.equal(link.options.assured_installments, 0, 'taxas do parcelamento com o comprador');
+    assert.equal(link.options.assured_installments, 12, 'anual: taxas das 12 parcelas absorvidas pelo AGEMOB');
     assert.equal(link.options.single_payment, true);
     const p = pedido(ordemAnual);
     assert.deepEqual([p.periodicidade, p.valorCentavos, p.valorOriginalCentavos, p.descontoCentavos], ['anual', 38280, 47880, 9600]);
@@ -195,13 +195,14 @@ test('contratação anual ponta a ponta', { timeout: 240000 }, async (t) => {
     const r3 = await api('POST', '/api/pagamentos/criar', { planoId: id('start'), periodicidade: 'mensal' }, A.token);
     assert.notEqual(r3.j.orderNsu, ordemAnual);
     assert.equal(ipf.estado.links.at(-1).items[0].price, 3990);
+    assert.equal(ipf.estado.links.at(-1).options.assured_installments, 0, 'mensal mantém as condições atuais');
   });
 
-  await t.test('pago em 12x com juros do comprador: ativa 12 meses, limite segue mensal', async () => {
+  await t.test('pago em 12x sem juros (comprador paga só o total): ativa 12 meses, limite segue mensal', async () => {
     const antes = Date.now();
-    await pagar(ordemAnual, 'TX-ANUAL-1', 38280, { paid_amount: 44660, installments: 12 });
+    await pagar(ordemAnual, 'TX-ANUAL-1', 38280, { paid_amount: 38280, installments: 12 });
     const p = pedido(ordemAnual);
-    assert.deepEqual([p.status, p.aplicacaoStatus, p.parcelas, p.valorPagoCentavos], ['approved', 'applied', 12, 44660]);
+    assert.deepEqual([p.status, p.aplicacaoStatus, p.parcelas, p.valorPagoCentavos], ['approved', 'applied', 12, 38280]);
     const s = sub(A.id);
     assert.equal(s.periodicidade, 'anual');
     assert.equal(s.billingType, 'annual');
@@ -285,15 +286,19 @@ test('contratação anual ponta a ponta', { timeout: 240000 }, async (t) => {
   });
 });
 
-test('parcelas sem juros só quando configurado (INFINITEPAY_PARCELAS_SEM_JUROS=12)', { timeout: 120000 }, async (t) => {
+test('sem juros desligável (INFINITEPAY_PARCELAS_SEM_JUROS=0) e nunca prometido com o gateway fora do ar', { timeout: 180000 }, async (t) => {
   const ipf = await infinitepayFalsa(t);
-  const { api } = await subir(t, ipf.url, { INFINITEPAY_PARCELAS_SEM_JUROS: '12' });
-  assert.equal((await api('GET', '/api/config-publica')).j.parcelasSemJuros, 12);
+  // Desligado por variável: taxas voltam ao comprador e a promessa some.
+  const { api } = await subir(t, ipf.url, { INFINITEPAY_PARCELAS_SEM_JUROS: '0' });
+  assert.equal((await api('GET', '/api/config-publica')).j.parcelasSemJuros, 0);
   const r = await api('POST', '/api/cadastro', { tipoCliente: 'imobiliaria', nome: 'Imob SJ', cnpj: '77.777.777/0001-77', creci: 'J-77', responsavel: 'R', email: 'sj@teste.invalid', senha: 'senha123', telefone: '48999999999' });
   const planos = (await api('GET', '/api/pagamentos/planos', undefined, r.j.token)).j;
-  assert.ok(planos.every(p => p.parcelasSemJuros === 12));
+  assert.ok(planos.every(p => p.parcelasSemJuros === 0));
   await api('POST', '/api/pagamentos/criar', { planoId: planos[1]._id, periodicidade: 'anual' }, r.j.token);
-  assert.equal(ipf.estado.links.at(-1).options.assured_installments, 12);
-  await api('POST', '/api/pagamentos/criar', { planoId: planos[1]._id, periodicidade: 'mensal' }, r.j.token);
-  assert.equal(ipf.estado.links.at(-1).options.assured_installments, 0, 'mensal nunca absorve taxa');
+  assert.equal(ipf.estado.links.at(-1).options.assured_installments, 0);
+  // Gateway desativado (homologação): nada a cobrar, nada prometido.
+  const off = await subir(t, ipf.url, { INFINITEPAY_DESATIVADO: 'true' });
+  assert.equal((await off.api('GET', '/api/config-publica')).j.parcelasSemJuros, 0);
+  // Valor inválido: o servidor recusa subir (falha fechada).
+  await assert.rejects(subir(t, ipf.url, { INFINITEPAY_PARCELAS_SEM_JUROS: '13' }), /servidor encerrou|INFINITEPAY/);
 });

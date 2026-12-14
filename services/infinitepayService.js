@@ -52,11 +52,13 @@ function carregarConfiguracao(env = process.env) {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('INFINITEPAY_API_URL_invalida');
     apiUrl = urlCustom.replace(/\/+$/, '');
   }
-  // Parcelas com taxa absorvida pelo AGEMOB (options.assured_installments, 0–12).
-  // Padrão 0: as taxas do parcelamento ficam com o comprador. Ligar gera custo
-  // (taxa da InfinitePay por parcela) e só com decisão comercial.
+  // Parcelas com taxa absorvida pelo AGEMOB no plano ANUAL
+  // (options.assured_installments, 0–12). Padrão 12 — decisão comercial
+  // aprovada (2026-12-14): anual em até 12x sem juros para o cliente, taxa
+  // da InfinitePay (até ~16,66% em 12x) por conta do AGEMOB. O mensal nunca
+  // absorve. INFINITEPAY_PARCELAS_SEM_JUROS=0 desliga (taxas com o comprador).
   const brutoParcelas = (env.INFINITEPAY_PARCELAS_SEM_JUROS || '').trim();
-  const parcelasSemJuros = brutoParcelas === '' ? 0 : Number(brutoParcelas);
+  const parcelasSemJuros = brutoParcelas === '' ? 12 : Number(brutoParcelas);
   if (!Number.isInteger(parcelasSemJuros) || parcelasSemJuros < 0 || parcelasSemJuros > 12) throw new Error('INFINITEPAY_PARCELAS_SEM_JUROS_invalido');
   return { desativado: false, configurado: !!(apiKey && handle), apiKey, handle, apiUrl, parcelasSemJuros };
 }
