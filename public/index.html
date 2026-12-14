@@ -327,6 +327,97 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ag-navy);margin-b
 .btn-cep:disabled{background:var(--ink-3);cursor:not-allowed}
 </style>
 <script src="/soundManager.js"></script>
+<style>
+/* ── Dashboard da conta: faixa de métricas, donuts, plano, ações rápidas ── */
+.dash-kpis{display:grid;grid-template-columns:repeat(6,1fr);background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--ag-shadow-xs);margin-bottom:16px}
+.dk{display:flex;align-items:center;gap:12px;padding:18px 18px;min-width:0;border-left:1px solid var(--line)}
+.dk:first-child{border-left:0}
+.dk-ic{width:40px;height:40px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--ag-blue-50);color:var(--brand)}
+.dk-ic .ag-ic{width:19px;height:19px}
+.dk-ic.ok{background:var(--ag-success-50);color:var(--ag-success)}
+.dk-ic.sky{background:var(--ag-sky-50);color:#0284C7}
+.dk-ic.warn{background:var(--ag-warning-50);color:var(--ag-warning)}
+.dk-l{font-size:12px;color:var(--ink-3);font-weight:500;line-height:1.3}
+.dk-n{font-family:var(--ag-font-display);font-size:21px;font-weight:700;color:var(--ink);letter-spacing:-.02em;line-height:1.2;white-space:nowrap}
+@media(max-width:1640px){.dash-kpis{grid-template-columns:repeat(3,1fr)}.dk:nth-child(4){border-left:0}.dk:nth-child(n+4){border-top:1px solid var(--line)}}
+@media(max-width:640px){.dash-kpis{grid-template-columns:1fr 1fr}.dk{padding:14px}.dk:nth-child(odd){border-left:0}.dk:nth-child(4){border-left:1px solid var(--line)}.dk:nth-child(n+3){border-top:1px solid var(--line)}.dk-n{font-size:18px}.dk-ic{width:34px;height:34px}}
+.dash-grid{display:grid;gap:16px;margin-bottom:16px;align-items:stretch}
+.dash-grid > .panel{margin-bottom:0;min-width:0}
+.dash-g3{grid-template-columns:1.15fr 1fr 1.15fr}
+.dash-g2{grid-template-columns:1.6fr 1fr}
+@media(max-width:1200px){.dash-g3{grid-template-columns:1fr 1fr}.dash-g3 > .panel-plano{grid-column:1/-1}}
+@media(max-width:900px){.dash-g3,.dash-g2{grid-template-columns:1fr}}
+.panel .h2-acao{margin-left:auto;font-size:12.5px;font-weight:600;color:var(--brand);background:none;border:0;cursor:pointer;text-transform:none;letter-spacing:0;font-family:var(--ag-font)}
+.panel .h2-acao:hover{text-decoration:underline}
+.donut-box{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.donut{position:relative;flex:none}
+.donut svg{display:block;transform:rotate(-90deg)}
+.donut circle{transition:stroke-dasharray .6s cubic-bezier(.2,.8,.2,1)}
+.donut-c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;line-height:1.1}
+.donut-c b{font-family:var(--ag-font-display);font-size:26px;font-weight:700;color:var(--ink);letter-spacing:-.02em}
+.donut-c span{font-size:11.5px;color:var(--ink-3);margin-top:3px;max-width:90px}
+.legenda{flex:1;min-width:150px;display:flex;flex-direction:column;gap:9px;list-style:none;margin:0;padding:0}
+.legenda li{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--ink-2)}
+.legenda .pt{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.legenda .lv{margin-left:auto;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.legenda .lp{width:40px;text-align:right;color:var(--ink-3);font-size:12px;font-variant-numeric:tabular-nums}
+.vazio-dash{font-size:13px;color:var(--ink-3);margin-top:14px}
+/* Card do plano (antes faixa de consumo) */
+.pc{display:flex;flex-direction:column;gap:14px;height:100%}
+.pc-topo{display:flex;align-items:center;gap:18px}
+.pc-tit{font-family:var(--ag-font-display);font-size:16px;font-weight:700;color:var(--ink);line-height:1.3}
+.pc-txt{font-size:13px;color:var(--ink-2);margin-top:4px;line-height:1.5}
+.pc-alerta{display:flex;gap:8px;align-items:flex-start;font-size:13px;font-weight:600;border-radius:10px;padding:9px 12px}
+.pc-alerta::before{content:'';width:8px;height:8px;border-radius:50%;background:currentColor;flex:none;margin-top:5px}
+.pc-acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+.pc-btn{border-radius:10px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;border:1px solid var(--line);background:#fff;color:var(--ink-2);transition:background .15s,border-color .15s}
+.pc-btn:hover{background:var(--ag-bg);border-color:var(--ag-border-strong)}
+.pc-btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+.pc-btn.pri:hover{background:var(--ag-blue-hover)}
+.pc-btn.sec{color:var(--brand);border-color:var(--brand)}
+.pc-btn.grad{background:var(--ag-grad);border:0;color:#fff}
+/* Ações rápidas */
+.acoes-rap{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:480px){.acoes-rap{grid-template-columns:1fr}}
+.ar{display:flex;align-items:center;gap:12px;text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:12px 14px;cursor:pointer;font-family:inherit;transition:border-color .15s,box-shadow .15s,background .15s;min-width:0}
+.ar:hover{border-color:var(--brand);box-shadow:var(--ag-ring);background:var(--ag-bg)}
+.ar-ic{width:38px;height:38px;flex:none;border-radius:10px;background:var(--ag-blue-50);color:var(--brand);display:flex;align-items:center;justify-content:center}
+.ar-ic .ag-ic{width:19px;height:19px}
+.ar.pri .ar-ic{background:var(--ag-grad);color:#fff}
+.ar b{display:block;font-size:13.5px;color:var(--ink);font-weight:600}
+.ar small{display:block;font-size:12px;color:var(--ink-3);margin-top:2px;line-height:1.35}
+.ar > span{min-width:0}
+.tbl-vazio{text-align:center;padding:34px 12px!important;color:var(--ink-3);font-size:13.5px}
+/* ── Aba Corretores ── */
+.eq-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.eq-voltar{background:none;border:0;padding:0;color:var(--brand);font:600 13px var(--ag-font);cursor:pointer;margin-bottom:6px;display:inline-flex;align-items:center;gap:4px}
+.eq-titulo{font-family:var(--ag-font-display);font-size:22px;font-weight:700;color:var(--ink);letter-spacing:-.02em}
+.eq-sub{font-size:13.5px;color:var(--ink-2);margin-top:4px;max-width:620px}
+.eq-vagas{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.eq-vagas .ev-txt{flex:1;min-width:220px}
+.eq-vagas .ev-tit{font-family:var(--ag-font-display);font-weight:700;font-size:16px;color:var(--ink)}
+.eq-vagas .ev-det{font-size:13px;color:var(--ink-2);margin-top:3px}
+.eq-aviso{width:100%;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-radius:12px;padding:12px 16px;background:var(--ag-warning-50);border:1px solid var(--ag-warning-200,#FEDF89);color:#7A2E0E;font-size:13.5px}
+.eq-aviso b{display:block;color:#7A2E0E}
+.eq-count{font-size:12px;font-weight:600;color:var(--ink-3);text-transform:none;letter-spacing:0;background:var(--ag-subtle);border-radius:99px;padding:2px 9px}
+.eq-pessoa{display:flex;align-items:center;gap:11px;min-width:0}
+.eq-av{width:36px;height:36px;border-radius:50%;flex:none;background:var(--ag-blue-50);color:var(--brand);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.eq-av.tit{background:var(--ag-grad);color:#fff}
+.eq-acao{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 11px;font:600 12.5px var(--ag-font);color:var(--ink-2);cursor:pointer}
+.eq-acao:hover{border-color:var(--ag-border-strong);background:var(--ag-bg)}
+.eq-acao.rem{color:var(--red);border-color:#FECDCA}
+.eq-acao.rem:hover{background:#FEF3F2}
+.btn-perigo{background:var(--red);color:#fff;border:0}
+.btn-perigo:hover{background:#B42318}
+.mc-vagas{font-size:12.5px;color:var(--ink-2);background:var(--ag-bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:16px}
+.mc-erro{color:var(--red);font-size:13px;font-weight:600;min-height:18px;margin:4px 0 10px}
+.mr-lista{margin:12px 0 4px 18px;font-size:13.5px;color:var(--ink-2);line-height:1.7}
+/* Celular: donut acima da legenda; tabelas rolam no card em vez de espremer colunas */
+@media(max-width:560px){.donut-box{flex-direction:column;align-items:stretch;gap:16px}.donut-box .donut{margin:0 auto}}
+@media(max-width:980px){.tbl-scroll .tbl-acoes{min-width:760px}#secCorretores .tbl{min-width:720px}}
+#secCorretores .tbl td{white-space:nowrap}
+.eq-count:empty{display:none}
+</style>
 </head>
 <body>
 
@@ -373,7 +464,8 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ag-navy);margin-b
     <nav class="side-nav" aria-label="Menu principal">
      <div class="side-group side-conta">
       <div class="side-label" style="margin-top:0">Menu</div>
-      <button type="button" class="side-item on" aria-current="page" onclick="window.scrollTo({top:0,behavior:'smooth'})"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Painel</span></button>
+      <button type="button" class="side-item on" id="sidePainel" aria-current="page" onclick="mostrarSecao('dashboard')"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Painel</span></button>
+      <button type="button" class="side-item hidden" id="sideCorretores" onclick="mostrarSecao('corretores')"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/></svg><span>Corretores</span></button>
       <button type="button" class="side-item" onclick="refreshPainel()"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4v7h-7"/></svg><span>Atualizar</span></button>
       <button type="button" class="side-item" onclick="abrirMinhaAssinatura()"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6.5v5.5c0 4.6 3.4 8 8 9 4.6-1 8-4.4 8-9V6.5z"/><path d="m9 12 2 2 4-4"/></svg><span>Minha assinatura</span></button>
       <button type="button" class="side-item" id="sideCreditos" onclick="abrirComprarCreditos()"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg><span>Comprar créditos</span></button>
@@ -574,7 +666,7 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ag-navy);margin-b
       </div>
       <div class="tbl-scroll">
         <table class="tbl">
-          <thead><tr><th>Nome</th><th>Limite/mês</th><th>Preço/mês</th><th>Anual (total)</th><th>Usuários</th><th>Ativo</th><th>Ações</th></tr></thead>
+          <thead><tr><th>Nome</th><th>Limite/mês</th><th>Preço/mês</th><th>Anual (total)</th><th>Usuários <span style="text-transform:none;font-weight:500">(gestor incluído)</span></th><th>Ativo</th><th>Ações</th></tr></thead>
           <tbody id="saPlanoBody"></tbody>
         </table>
       </div>
@@ -618,7 +710,7 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ag-navy);margin-b
       <div class="field"><label>Limite/mês *</label><input id="pl_limite" type="number" placeholder="50 (-1 = ilimitado)"></div>
       <div class="field"><label>Preço/mês (R$) *</label><input id="pl_valor" type="number" step="0.01" placeholder="99.90"></div>
       <div class="field"><label>Preço anual total (R$)</label><input id="pl_anual" type="number" step="0.01" placeholder="Vazio = sem plano anual"></div>
-      <div class="field"><label>Máx. usuários</label><input id="pl_usuarios" type="number" placeholder="5 (-1 = ilimitado)"></div>
+      <div class="field"><label>Máx. usuários</label><input id="pl_usuarios" type="number" placeholder="6 = 1 gestor + 5 corretores (-1 = ilimitado)"></div>
       <p style="grid-column:1/-1;font-size:12px;color:var(--ink-3)">Preços novos valem para novas contratações e renovações; contratos e pagamentos existentes não mudam.</p>
     </div>
     <div class="nav-row" style="margin-top:16px">
@@ -756,6 +848,7 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ag-navy);margin-b
       <button class="btn btn-ghost btn-lg" id="btnComprarCreditos" onclick="abrirComprarCreditos()"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>Comprar créditos</button>
       <button class="btn btn-ghost btn-lg" onclick="abrirBoletos()"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>Boletos</button>
       <button class="btn btn-ghost btn-lg" onclick="abrirIdentidadeConta()"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg>Identidade</button>
+      <button class="btn btn-ghost btn-lg hidden" id="btnCorretoresTopo" onclick="mostrarSecao('corretores')"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>Corretores</button>
       <button class="btn btn-primary btn-lg" onclick="novaAutorizacao()"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova autorização</button>
     </div>
   </div>
@@ -766,18 +859,38 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ag-navy);margin-b
     <button class="btn btn-primary" id="creciBannerBtn" onclick="abrirModalCreci()">Informar CRECI</button>
   </div>
 
-  <!-- Barra de consumo do plano -->
-  <div id="usoPlanoBanner" style="margin-bottom:14px"></div>
+  <!-- ═══ DASHBOARD ═══ -->
+  <section id="secDashboard">
+  <div class="dash-kpis" id="kpis" aria-label="Resumo das autorizações"></div>
 
-  <div class="kpis" id="kpis"></div>
-
-  <div class="two-col">
+  <div class="dash-grid dash-g3">
     <div class="panel">
-      <h2>Autorizações por mês</h2>
+      <h2>Situação das autorizações</h2>
+      <div id="donutStatus"></div>
+    </div>
+    <div class="panel">
+      <h2>Modalidade</h2>
+      <div id="donutModalidade"></div>
+    </div>
+    <div class="panel panel-plano">
+      <h2>Meu plano</h2>
+      <div id="usoPlanoBanner"></div>
+    </div>
+  </div>
+
+  <div class="dash-grid dash-g2">
+    <div class="panel">
+      <h2>Autorizações por mês <span class="h2-acao" style="cursor:default;color:var(--ink-3);text-decoration:none">últimos 6 meses</span></h2>
       <div class="chart" id="chart"></div>
     </div>
     <div class="panel">
-      <h2>Autorizações</h2>
+      <h2>Ações rápidas</h2>
+      <div class="acoes-rap" id="acoesRapidas"></div>
+    </div>
+  </div>
+
+    <div class="panel">
+      <h2>Últimas autorizações <span class="eq-count" id="tblCount"></span></h2>
       <div class="tbl-scroll">
         <table class="tbl tbl-acoes">
           <thead><tr>
@@ -787,8 +900,70 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ag-navy);margin-b
         </table>
       </div>
     </div>
-  </div>
+  </section>
+
+  <!-- ═══ CORRETORES (equipe da imobiliária) ═══ -->
+  <section id="secCorretores" class="hidden" aria-labelledby="eqTitulo">
+    <div class="eq-head">
+      <div>
+        <button type="button" class="eq-voltar" onclick="mostrarSecao('dashboard')">← Voltar ao painel</button>
+        <h2 class="eq-titulo" id="eqTitulo">Corretores</h2>
+        <p class="eq-sub">Cadastre os corretores da sua imobiliária. Cada corretor entra no painel com login próprio e ocupa uma vaga de corretor do plano. O gestor (você) também conta como usuário.</p>
+      </div>
+      <button class="btn btn-primary btn-lg" id="eqBtnNovo" onclick="abrirNovoCorretor()"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo corretor</button>
+    </div>
+    <div class="panel eq-vagas" id="eqVagas"><div class="ev-det">Carregando…</div></div>
+    <div class="panel">
+      <h2>Equipe <span class="eq-count" id="eqCount"></span></h2>
+      <div class="tbl-scroll">
+        <table class="tbl">
+          <thead><tr><th>Corretor</th><th>Telefone</th><th>CRECI</th><th>Status</th><th>Cadastro</th><th>Ações</th></tr></thead>
+          <tbody id="eqBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 </main>
+
+<!-- ====================== MODAL: NOVO CORRETOR ====================== -->
+<div class="overlay" id="modalCorretor">
+  <div class="modal" style="max-width:520px">
+    <h2>Novo corretor</h2>
+    <p style="color:var(--ink-2);font-size:13.5px;margin:6px 0 14px">O corretor entra no painel da imobiliária com o e-mail e a senha abaixo. Cada corretor ocupa uma vaga de corretor do plano.</p>
+    <div class="mc-vagas" id="mcVagas"></div>
+    <div class="grid2">
+      <div class="field" style="grid-column:1/-1"><label for="mc_nome">Nome completo *</label><input id="mc_nome" autocomplete="off" placeholder="Ex.: Ana Souza"></div>
+      <div class="field" style="grid-column:1/-1"><label for="mc_email">E-mail de acesso *</label><input id="mc_email" type="email" autocomplete="off" placeholder="corretor@email.com"></div>
+      <div class="field"><label for="mc_tel">Telefone</label><input id="mc_tel" placeholder="(48) 9 9999-9999" oninput="maskTel(this)" maxlength="16"></div>
+      <div class="field"><label for="mc_creci">CRECI</label><input id="mc_creci" placeholder="Ex.: 12345-F"></div>
+      <div class="field" style="grid-column:1/-1"><label for="mc_senha">Senha provisória *</label><input id="mc_senha" type="password" autocomplete="new-password" placeholder="Mínimo de 6 caracteres"></div>
+    </div>
+    <p style="font-size:12.5px;color:var(--ink-3);margin:-4px 0 6px">Repasse a senha ao corretor. Ele pode trocá-la depois em “Esqueci minha senha”.</p>
+    <div class="mc-erro" id="mcErro" role="alert"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button class="btn btn-ghost" onclick="document.getElementById('modalCorretor').classList.remove('open')">Cancelar</button>
+      <button class="btn btn-primary" id="mcSalvar" onclick="salvarCorretor()">Cadastrar corretor</button>
+    </div>
+  </div>
+</div>
+
+<!-- ====================== MODAL: REMOVER CORRETOR ====================== -->
+<div class="overlay" id="modalRemoverCorretor">
+  <div class="modal" style="max-width:460px">
+    <h2>Remover corretor</h2>
+    <p id="mrTexto" style="color:var(--ink-2);font-size:14px;margin-top:6px"></p>
+    <ul class="mr-lista">
+      <li>O acesso ao painel é encerrado na hora.</li>
+      <li>As autorizações criadas por ele continuam no painel.</li>
+      <li>A vaga de corretor volta a ficar disponível no seu plano.</li>
+    </ul>
+    <div class="mc-erro" id="mrErro" role="alert"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button class="btn btn-ghost" onclick="document.getElementById('modalRemoverCorretor').classList.remove('open')">Cancelar</button>
+      <button class="btn btn-perigo" id="mrConfirmar">Remover corretor</button>
+    </div>
+  </div>
+</div>
 
 <!-- ====================== MODAL: VISUALIZAR AUTORIZAÇÃO ====================== -->
 <div class="overlay" id="modalView">
@@ -1737,6 +1912,8 @@ async function carregarAutorizacoes(){
       tipo:     a.tipo || 'simples',
       status:   a.status || 'assinado',
       venc:     a.vencimento || '—',
+      criadoEm: a.criadoEm || null,
+      renovada: !!(a.renovada || a.renovadaDe),
       corretor: a.corretorNome || a.corretor || '—',
       code:     a.codigo,
       hash:     a.hash,
@@ -1905,6 +2082,7 @@ async function removerLogoConta(){
 function iniciarAtualizacaoRealtime(){
   if(isRotaProprietario()) return;
   renderCabecalhoPainel();
+  configurarPainelEquipe();
   carregarIdentidadeConta();
   carregarAutorizacoes();
   carregarUsoPlaino();
@@ -1956,27 +2134,114 @@ function notificarMudancaStatus(){
 }
 
 /* ================= ADMIN RENDER ================= */
+// Indicador circular (donut) em SVG puro. segs: [{v, cor}] — fatias proporcionais.
+function donutSVG(segs, tam, esp, centro){
+  const r = (tam - esp) / 2, c = 2 * Math.PI * r, meio = tam / 2;
+  const validos = segs.filter(x => x.v > 0), total = validos.reduce((s, x) => s + x.v, 0);
+  const folga = validos.length > 1 ? 2 : 0;
+  let pos = 0;
+  const arcos = validos.map(x => {
+    const len = x.v / total * c;
+    const el = `<circle r="${r}" cx="${meio}" cy="${meio}" fill="none" stroke="${x.cor}" stroke-width="${esp}" stroke-dasharray="${Math.max(0.001, len - folga)} ${c}" stroke-dashoffset="${-pos}"/>`;
+    pos += len; return el;
+  }).join('');
+  return `<div class="donut" style="width:${tam}px;height:${tam}px"><svg viewBox="0 0 ${tam} ${tam}" width="${tam}" height="${tam}" aria-hidden="true"><circle r="${r}" cx="${meio}" cy="${meio}" fill="none" stroke="var(--ag-subtle)" stroke-width="${esp}"/>${arcos}</svg><div class="donut-c">${centro}</div></div>`;
+}
+function legendaDonut(itens, total){
+  return '<ul class="legenda">' + itens.map(x => `<li><span class="pt" style="background:${x.cor}"></span>${esc(x.l)}<span class="lv">${x.v}</span><span class="lp">${total ? Math.round(x.v / total * 100) : 0}%</span></li>`).join('') + '</ul>';
+}
+const _IC_KPI = {
+  doc:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+  ok:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  relogio:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  alerta:'<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
+  renova:'<path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4v7h-7"/>',
+  vgv:'<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'
+};
 function renderKPIs(){
-  const a = AG.autorizacoes;
+  const a = AG.autorizacoes || [];
   const vgv = a.reduce((s,x)=>s+x.valor,0);
+  const ativas = a.filter(x=>x.status==='ativa'||x.status==='assinado').length;
+  const aguardando = a.filter(x=>x.status==='aguardando').length;
+  const rascunho = a.filter(x=>x.status==='rascunho').length;
+  const vencidas = a.filter(x=>x.status==='vencida').length;
+  const encerradas = a.filter(x=>x.status==='cancelado'||x.status==='recusado').length;
+  const comExc = a.filter(x=>x.tipo==='exclusiva').length;
+  const semExc = a.filter(x=>x.tipo==='simples').length;
+  const renovadas = a.filter(x=>x.renovada).length;
   const k = [
-    {l:"Total de autorizações",    n:a.length,                                    s:"todas as modalidades", c:""},
-    {l:"Ativas",                   n:a.filter(x=>x.status==='ativa'||x.status==='assinado').length,       s:"em vigência",          c:"k-green"},
-    {l:"Com exclusividade",        n:a.filter(x=>x.tipo==='exclusiva').length,     s:"gestão completa",      c:"k-gold"},
-    {l:"Sem exclusividade",        n:a.filter(x=>x.tipo==='simples').length,       s:"modalidade aberta",    c:""},
-    {l:"Aguardando assinatura",    n:a.filter(x=>x.status==='aguardando').length,  s:"links enviados",       c:""},
-    {l:"Vencidas",                 n:a.filter(x=>x.status==='vencida').length,     s:"requerem ação",        c:"k-red"},
-    {l:"Renovadas",                n:2,                                            s:"renovação automática", c:"k-green"},
-    {l:"VGV em carteira",          n:BRL(vgv).replace(',00',''),                   s:"valor geral de venda", c:""},
+    {l:'Total de autorizações', n:a.length,                   i:'doc',     c:''},
+    {l:'Ativas',                n:ativas,                     i:'ok',      c:'ok'},
+    {l:'Aguardando assinatura', n:aguardando,                 i:'relogio', c:'sky'},
+    {l:'Vencidas',              n:vencidas,                   i:'alerta',  c:'warn'},
+    {l:'Renovadas',             n:renovadas,                  i:'renova',  c:''},
+    {l:'VGV em carteira',       n:BRL(vgv).replace(',00',''), i:'vgv',     c:''},
   ];
   document.getElementById('kpis').innerHTML = k.map(x=>
-    `<div class="kpi ${x.c}"><div class="k-label">${x.l}</div><div class="k-num">${x.n}</div><div class="k-sub">${x.s}</div></div>`).join('');
+    `<div class="dk"><div class="dk-ic ${x.c}"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true">${_IC_KPI[x.i]}</svg></div><div style="min-width:0"><div class="dk-l">${x.l}</div><div class="dk-n">${x.n}</div></div></div>`).join('');
+
+  // Situação das autorizações
+  const st = [
+    {l:'Ativas',                 v:ativas,     cor:'#2563EB'},
+    {l:'Aguardando',             v:aguardando, cor:'#38BDF8'},
+    {l:'Rascunho',               v:rascunho,   cor:'#94A3B8'},
+    {l:'Vencidas',               v:vencidas,   cor:'#F59E0B'},
+    {l:'Canceladas',             v:encerradas, cor:'#CBD5E1'},
+  ];
+  const elSt = document.getElementById('donutStatus');
+  if(elSt) elSt.innerHTML = '<div class="donut-box">' + donutSVG(st, 132, 16, `<b>${a.length}</b><span>autorizaç${a.length===1?'ão':'ões'}</span>`) + legendaDonut(st, a.length) + '</div>'
+    + (a.length ? '' : '<p class="vazio-dash">Nenhuma autorização ainda. Use “Nova autorização” para gerar o primeiro link.</p>');
+
+  // Modalidade (exclusividade)
+  const md = [
+    {l:'Com exclusividade', v:comExc, cor:'#2563EB'},
+    {l:'Sem exclusividade', v:semExc, cor:'#38BDF8'},
+  ];
+  const totMd = comExc + semExc;
+  const elMd = document.getElementById('donutModalidade');
+  if(elMd) elMd.innerHTML = '<div class="donut-box">' + donutSVG(md, 132, 16, `<b>${totMd ? Math.round(comExc / totMd * 100) : 0}%</b><span>com exclusividade</span>`) + legendaDonut(md, totMd) + '</div>';
+
+  renderChart();
+  renderAcoesRapidas();
 }
+// Autorizações criadas por mês (dados reais, últimos 6 meses).
 function renderChart(){
-  const meses=[["Jan",3],["Fev",5],["Mar",4],["Abr",7],["Mai",6],["Jun",9]];
-  const max=Math.max(...meses.map(m=>m[1]));
-  document.getElementById('chart').innerHTML = meses.map(([m,v])=>
-    `<div class="bar"><b>${v}</b><i style="height:${(v/max)*78}%"></i><span>${m}</span></div>`).join('');
+  const nomes = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const hoje = new Date();
+  const meses = [];
+  for(let i = 5; i >= 0; i--){ const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1); meses.push({ a: d.getFullYear(), m: d.getMonth(), v: 0 }); }
+  (AG.autorizacoes || []).forEach(x => {
+    const d = x.criadoEm ? new Date(x.criadoEm) : null;
+    if(!d || isNaN(d)) return;
+    const alvo = meses.find(y => y.a === d.getFullYear() && y.m === d.getMonth());
+    if(alvo) alvo.v++;
+  });
+  const max = Math.max(1, ...meses.map(y => y.v));
+  document.getElementById('chart').innerHTML = meses.map(y =>
+    `<div class="bar"><b>${y.v}</b><i style="height:${Math.max(y.v ? 4 : 0, (y.v / max) * 78)}%"></i><span>${nomes[y.m]}</span></div>`).join('');
+}
+
+/* ================= AÇÕES RÁPIDAS ================= */
+function _acaoRapida(titulo, sub, icone, onclick, pri){
+  return `<button type="button" class="ar${pri ? ' pri' : ''}" onclick="${onclick}"><span class="ar-ic"><svg class="ag-ic" viewBox="0 0 24 24" aria-hidden="true">${icone}</svg></span><span><b>${esc(titulo)}</b><small>${esc(sub)}</small></span></button>`;
+}
+function renderAcoesRapidas(){
+  const el = document.getElementById('acoesRapidas'); if(!el) return;
+  const u = Auth.user || {};
+  const titular = u.role === 'admin' && !u.modoSuporte;
+  const itens = [_acaoRapida('Nova autorização', 'Gerar link para o proprietário', '<path d="M12 5v14M5 12h14"/>', 'novaAutorizacao()', true)];
+  if(titular) itens.push(_acaoRapida('Assinar ou atualizar plano', 'Ver planos e contratar', '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>', 'irParaCheckout()'));
+  if(podeGerirEquipe()){
+    const us = _equipe && _equipe.usuarios;
+    const vc = us && us.corretores;
+    const vagas = vc ? (vc.limite === -1 ? `${vc.ocupadas} corretores · ilimitado` : `${vc.ocupadas} de ${vc.limite} vagas de corretor`) : 'Equipe da imobiliária';
+    itens.push(_acaoRapida('Adicionar corretor', 'Cadastrar novo usuário', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/>', 'abrirNovoCorretor()'));
+    itens.push(_acaoRapida('Ver corretores', vagas, '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/>', "mostrarSecao('corretores')"));
+  } else {
+    itens.push(_acaoRapida('Minha assinatura', 'Contrato e pagamentos', '<path d="M12 3 4 6.5v5.5c0 4.6 3.4 8 8 9 4.6-1 8-4.4 8-9V6.5z"/><path d="m9 12 2 2 4-4"/>', 'abrirMinhaAssinatura()'));
+  }
+  if(!titular || itens.length < 4) itens.push(_acaoRapida('Atualizar painel', 'Buscar dados mais recentes', _IC_KPI.renova, 'refreshPainel()'));
+  el.innerHTML = itens.slice(0, 4).join('');
 }
 
 /**
@@ -1985,6 +2250,8 @@ function renderChart(){
  */
 function renderTable(){
   const map={ativa:['b-green','Ativa'],assinado:['b-green','Assinado'],aguardando:['b-blue','Aguardando assinatura'],vencida:['b-red','Vencida'],cancelado:['b-gray','Cancelado'],recusado:['b-red','Recusado'],rascunho:['b-gray','Rascunho']};
+  const cont = document.getElementById('tblCount'); if(cont) cont.textContent = AG.autorizacoes.length || '';
+  if(!AG.autorizacoes.length){ document.getElementById('tblBody').innerHTML = '<tr><td colspan="6" class="tbl-vazio">Nenhuma autorização por aqui ainda.</td></tr>'; return; }
   document.getElementById('tblBody').innerHTML = AG.autorizacoes.map((a, idx)=>{
     const [cls,txt]=a.dossiePendente ? ['b-red','Assinado · Dossiê pendente'] : (map[a.status]||['b-gray','Desconhecido']);
     const tipo = a.tipo==='exclusiva' ? '<span class="badge b-gold">⭐ Exclusiva</span>' : '<span class="badge b-gray">Sem exclusividade</span>';
@@ -2000,6 +2267,167 @@ function renderTable(){
         <button class="icon-btn" title="Reenviar link" onclick="reenviarLink(${idx})">↗</button>
       </td></tr>`;
   }).join('');
+}
+
+/* ================= EQUIPE (aba Corretores) =================
+ * Só para o titular de imobiliária. As regras (limite de usuários do plano,
+ * trial, isolamento) ficam no backend: /api/corretores. */
+let _equipe = null;
+function podeGerirEquipe(){
+  const u = Auth.user || {};
+  return u.role === 'admin' && (u.imobiliaria?.tipoCliente || 'imobiliaria') === 'imobiliaria';
+}
+function configurarPainelEquipe(){
+  const pode = podeGerirEquipe();
+  document.getElementById('sideCorretores')?.classList.toggle('hidden', !pode);
+  document.getElementById('btnCorretoresTopo')?.classList.toggle('hidden', !pode);
+  _equipe = null;
+  mostrarSecao('dashboard', true);
+  if(pode) carregarEquipe();
+}
+function mostrarSecao(qual, semRolagem){
+  const eq = qual === 'corretores' && podeGerirEquipe();
+  document.getElementById('secDashboard').classList.toggle('hidden', eq);
+  document.getElementById('secCorretores').classList.toggle('hidden', !eq);
+  document.querySelectorAll('.side-conta .side-item').forEach(b => { b.classList.remove('on'); b.removeAttribute('aria-current'); });
+  const ativo = document.getElementById(eq ? 'sideCorretores' : 'sidePainel');
+  if(ativo){ ativo.classList.add('on'); ativo.setAttribute('aria-current', 'page'); }
+  if(eq) carregarEquipe();
+  if(!semRolagem) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+async function carregarEquipe(){
+  if(!podeGerirEquipe()) return;
+  try{
+    const r = await fetch('/api/corretores', { headers: Auth.headers() });
+    if(r.status === 401){ doLogout(false); return; }
+    if(!r.ok) return;
+    _equipe = await r.json();
+    renderEquipe();
+    renderAcoesRapidas();
+  }catch(e){}
+}
+function _iniciais(n){ return String(n || '').trim().split(/\s+/).slice(0, 2).map(p => p[0] || '').join('').toUpperCase() || '?'; }
+function _textoVagas(us){
+  if(!us) return '';
+  const c = us.corretores || { ocupadas: Math.max(0, us.usados - 1), limite: us.limite === -1 ? -1 : Math.max(0, us.limite - 1), disponiveis: us.disponiveis };
+  if(us.limite === -1) return `${c.ocupadas} corretor${c.ocupadas===1?'':'es'} cadastrado${c.ocupadas===1?'':'s'} · plano com usuários ilimitados`;
+  return `Corretores: ${c.ocupadas} de ${c.limite} vaga${c.limite===1?'':'s'} ocupada${c.ocupadas===1?'':'s'} · ${c.disponiveis} disponíve${c.disponiveis===1?'l':'is'}. Total do plano: ${us.usados} de ${us.limite} usuário${us.limite===1?'':'s'}, gestor incluído.`;
+}
+function _avisoEquipe(us){
+  if(!us || us.podeAdicionar) return '';
+  let tit, txt, cta = '';
+  if(us.trial){
+    tit = 'No teste grátis, apenas o titular acessa o painel.';
+    txt = 'Assine um plano com mais usuários para cadastrar corretores.';
+    cta = '<button class="pc-btn pri" onclick="irParaCheckout()">Assinar plano</button>';
+  } else if(us.codigo === 'LIMITE_USUARIOS'){
+    tit = 'Limite de usuários do plano atingido.';
+    const vagasCor = us.corretores ? us.corretores.limite : Math.max(0, us.limite - 1);
+    txt = vagasCor > 0
+      ? `Seu plano${us.plano ? ' ' + esc(us.plano) : ''} inclui 1 gestor + ${vagasCor} corretor${vagasCor===1?'':'es'} (${us.limite} usuários). Faça upgrade do plano ou remova um corretor para liberar uma vaga.`
+      : `Seu plano${us.plano ? ' ' + esc(us.plano) : ''} tem 1 usuário (o gestor) e não inclui corretores adicionais. Faça upgrade para Pro ou Prime para montar sua equipe.`;
+    cta = '<button class="pc-btn pri" onclick="irParaCheckout()">Ver planos e fazer upgrade</button>';
+  } else {
+    tit = 'Não é possível cadastrar corretores agora.';
+    txt = esc(us.motivo || '');
+  }
+  return `<div class="eq-aviso" role="status"><div><b>${tit}</b>${txt}</div>${cta}</div>`;
+}
+function renderEquipe(){
+  const d = _equipe || {}; const us = d.usuarios; const lista = d.corretores || [];
+  const vagas = document.getElementById('eqVagas');
+  if(vagas){
+    const lim = us ? us.limite : 0;
+    const vc = us ? (us.corretores || { ocupadas: Math.max(0, us.usados - 1), limite: lim === -1 ? -1 : Math.max(0, lim - 1) }) : null;
+    const centro = vc ? (vc.limite === -1 ? `<b>${vc.ocupadas}</b><span>corretores</span>` : `<b>${vc.ocupadas}/${vc.limite}</b><span>vagas de corretor</span>`) : '<b>—</b>';
+    const cor = us && !us.podeAdicionar ? '#F59E0B' : '#2563EB';
+    const seg = vc && vc.limite > 0 ? [{ v: vc.ocupadas, cor }, { v: Math.max(0, vc.limite - vc.ocupadas), cor: 'transparent' }] : [{ v: 1, cor: vc && vc.limite === 0 ? '#CBD5E1' : cor }];
+    vagas.innerHTML = donutSVG(seg, 96, 11, centro)
+      + `<div class="ev-txt"><div class="ev-tit">Equipe do plano${us && us.plano ? ' ' + esc(us.plano) : ''}${us && us.trial ? ' (teste grátis)' : ''}</div><div class="ev-det">${esc(_textoVagas(us))}</div></div>`
+      + _avisoEquipe(us);
+  }
+  const btn = document.getElementById('eqBtnNovo');
+  if(btn) btn.setAttribute('aria-disabled', us && !us.podeAdicionar ? 'true' : 'false');
+  if(btn) btn.style.opacity = us && !us.podeAdicionar ? '.55' : '';
+  const u = Auth.user || {};
+  document.getElementById('eqCount').textContent = String(lista.length + 1);
+  const titular = `<tr><td><div class="eq-pessoa"><div class="eq-av tit">${esc(_iniciais(u.nome))}</div><div style="min-width:0"><div class="prop">${esc(u.nome || 'Titular')} <span class="badge b-blue" style="margin-left:4px">Titular</span></div><div class="sub">${esc(u.email || '')}</div></div></div></td><td>—</td><td>—</td><td><span class="badge b-green">Ativo</span></td><td>—</td><td><span class="sub">Conta principal</span></td></tr>`;
+  const linhas = lista.map(c => `<tr>
+      <td><div class="eq-pessoa"><div class="eq-av">${esc(_iniciais(c.nome))}</div><div style="min-width:0"><div class="prop">${esc(c.nome)}</div><div class="sub">${esc(c.email)}</div></div></div></td>
+      <td>${esc(c.telefone || '—')}</td>
+      <td>${esc(c.creci || '—')}</td>
+      <td>${c.ativo ? '<span class="badge b-green">Ativo</span>' : '<span class="badge b-gray">Desativado</span>'}</td>
+      <td>${esc(_dataBR(c.criadoEm) || '—')}</td>
+      <td style="white-space:nowrap">
+        <button class="eq-acao" data-id="${esc(c._id)}" data-ativo="${c.ativo ? '1' : ''}" onclick="alternarStatusCorretor(this)">${c.ativo ? 'Desativar' : 'Reativar'}</button>
+        <button class="eq-acao rem" data-id="${esc(c._id)}" data-nome="${esc(c.nome)}" onclick="confirmarRemoverCorretor(this)">Remover</button>
+      </td></tr>`).join('');
+  document.getElementById('eqBody').innerHTML = titular + (linhas || '<tr><td colspan="6" class="tbl-vazio">Nenhum corretor cadastrado. Use “Novo corretor” para adicionar o primeiro.</td></tr>');
+}
+async function abrirNovoCorretor(){
+  if(!podeGerirEquipe()) return;
+  if(!_equipe) await carregarEquipe();
+  const us = _equipe && _equipe.usuarios;
+  if(us && !us.podeAdicionar){
+    mostrarSecao('corretores');
+    showToast(us.trial ? 'No teste grátis, apenas o titular acessa o painel.' : (us.codigo === 'LIMITE_USUARIOS' ? 'Limite de usuários do plano atingido.' : (us.motivo || 'Não é possível cadastrar corretores agora.')), 'error');
+    return;
+  }
+  ['mc_nome','mc_email','mc_tel','mc_creci','mc_senha'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('mcErro').textContent = '';
+  document.getElementById('mcVagas').textContent = _textoVagas(us) || 'Equipe da imobiliária';
+  document.getElementById('modalCorretor').classList.add('open');
+  setTimeout(() => document.getElementById('mc_nome').focus(), 50);
+}
+async function salvarCorretor(){
+  const v = id => document.getElementById(id).value.trim();
+  const erro = document.getElementById('mcErro');
+  const dados = { nome: v('mc_nome'), email: v('mc_email'), telefone: v('mc_tel'), creci: v('mc_creci'), senha: document.getElementById('mc_senha').value };
+  if(!dados.nome || !dados.email || !dados.senha){ erro.textContent = 'Preencha nome, e-mail e senha provisória.'; return; }
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email)){ erro.textContent = 'Informe um e-mail válido.'; return; }
+  if(dados.senha.length < 6){ erro.textContent = 'A senha deve ter pelo menos 6 caracteres.'; return; }
+  const btn = document.getElementById('mcSalvar'); btn.disabled = true; erro.textContent = '';
+  try{
+    const r = await fetch('/api/corretores', { method: 'POST', headers: Auth.headers(), body: JSON.stringify(dados) });
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok){ erro.textContent = d.erro || 'Não foi possível cadastrar o corretor.'; if(d.codigo === 'LIMITE_USUARIOS') carregarEquipe(); return; }
+    document.getElementById('modalCorretor').classList.remove('open');
+    showToast('Corretor cadastrado.', 'success');
+    mostrarSecao('corretores', true);
+  }catch(e){ erro.textContent = 'Falha de conexão. Tente novamente.'; }
+  finally{ btn.disabled = false; }
+}
+async function alternarStatusCorretor(btn){
+  const ativar = !btn.dataset.ativo;
+  btn.disabled = true;
+  try{
+    const r = await fetch('/api/corretores/' + encodeURIComponent(btn.dataset.id) + '/status', { method: 'PATCH', headers: Auth.headers(), body: JSON.stringify({ ativo: ativar }) });
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok){ showToast(d.erro || 'Não foi possível alterar o status.', 'error'); return; }
+    showToast(ativar ? 'Corretor reativado.' : 'Corretor desativado. O acesso foi bloqueado.', 'success');
+    await carregarEquipe();
+  }catch(e){ showToast('Falha de conexão.', 'error'); }
+  finally{ btn.disabled = false; }
+}
+function confirmarRemoverCorretor(btn){
+  const id = btn.dataset.id;
+  document.getElementById('mrTexto').textContent = `Remover ${btn.dataset.nome} da equipe?`;
+  document.getElementById('mrErro').textContent = '';
+  const ok = document.getElementById('mrConfirmar');
+  ok.onclick = () => removerCorretor(id);
+  document.getElementById('modalRemoverCorretor').classList.add('open');
+}
+async function removerCorretor(id){
+  const ok = document.getElementById('mrConfirmar'); ok.disabled = true;
+  try{
+    const r = await fetch('/api/corretores/' + encodeURIComponent(id), { method: 'DELETE', headers: Auth.headers() });
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok){ document.getElementById('mrErro').textContent = d.erro || 'Não foi possível remover.'; return; }
+    document.getElementById('modalRemoverCorretor').classList.remove('open');
+    showToast('Corretor removido. A vaga voltou a ficar disponível no plano.', 'success');
+    await carregarEquipe();
+  }catch(e){ document.getElementById('mrErro').textContent = 'Falha de conexão. Tente novamente.'; }
+  finally{ ok.disabled = false; }
 }
 // Só inicia o painel se NÃO for o fluxo do proprietário
 // Os dados autenticados são carregados por checkAuth()/doLogin(), com token.
@@ -3074,7 +3502,7 @@ async function carregarPlanosSA(){
     <td>${p.limite===-1?'Ilimitado':p.limite}</td>
     <td>${p.valorMensal>0?BRL(p.valorMensal):'Grátis'}</td>
     <td>${p.valorAnual>0?BRL(p.valorAnual)+(p.valorMensal>0?` <span style="font-size:11px;color:var(--ink-3)">(−${Math.round((1-p.valorAnual/(p.valorMensal*12))*100)}%)</span>`:''):'—'}</td>
-    <td>${p.maxUsuarios===-1?'Ilimitado':(p.maxUsuarios||1)}</td>
+    <td>${p.maxUsuarios===-1?'Ilimitado':(p.maxUsuarios||1)}${(p.maxUsuarios||1)>1?`<div class="sub" style="font-size:11.5px;color:var(--ink-3)">1 gestor + ${(p.maxUsuarios||1)-1} corretor${(p.maxUsuarios||1)===2?'':'es'}</div>`:''}</td>
     <td><span class="badge ${p.ativo?'b-green':'b-red'}">${p.ativo?'Ativo':'Inativo'}</span></td>
     <td><button class="icon-btn" data-nome="${esc(p.nome)}" onclick="editarPlano('${p._id}',this.dataset.nome,${p.limite},${p.valorMensal||0},${p.maxUsuarios||1},${p.valorAnual||0})">✏️</button>
         <button class="icon-btn" onclick="excluirPlano('${p._id}')">🗑</button></td>
@@ -3255,27 +3683,26 @@ async function carregarUsoPlaino(){
     const cor=a.bloqueado?'var(--red)':d.pct>=100?'var(--red)':d.pct>=90?'#DC6803':d.pct>=80?'var(--gold)':'var(--brand)';
     const bgAlerta=a.bloqueado||d.alerta==='critico'?'#FEF3F2':d.alerta==='urgente'?'#FFF6ED':d.alerta==='aviso'?'var(--gold-soft)':'var(--brand-soft)';
     const bordAlerta=a.bloqueado||d.alerta==='critico'?'var(--red)':d.alerta==='urgente'?'#DC6803':d.alerta==='aviso'?'var(--gold)':'var(--brand)';
-    const botao=(a.ctaAnual?`<button onclick="irParaCheckout('${_slugSeguro(a.planoSlug)}','anual')" style="background:var(--ag-grad);color:#fff;border:none;border-radius:8px;padding:6px 13px;font-size:12.5px;font-weight:700;cursor:pointer">${esc(a.ctaAnual)}</button>`:'')
-      +`<button onclick="abrirMinhaAssinatura()" style="background:transparent;color:var(--ink-2);border:1.5px solid var(--line);border-radius:8px;padding:5px 12px;font-size:12.5px;font-weight:700;cursor:pointer">Detalhes</button>`
+    const botao=(a.ctaAnual?`<button class="pc-btn grad" onclick="irParaCheckout('${_slugSeguro(a.planoSlug)}','anual')">${esc(a.ctaAnual)}</button>`:'')
       +(a.cta?(a.secundario
-      ?`<button onclick="irParaCheckout('${_slugSeguro(a.planoSlug)}','${(a.periodicidade==='anual'?'anual':'mensal')}')" style="background:transparent;color:var(--brand);border:1.5px solid var(--brand);border-radius:8px;padding:5px 13px;font-size:12.5px;font-weight:700;cursor:pointer">${esc(a.cta)}</button>`
-      :`<button onclick="irParaCheckout()" style="background:var(--brand);color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:12.5px;font-weight:700;cursor:pointer">${esc(a.cta)}</button>`):'');
-    banner.innerHTML=`<div style="background:${bgAlerta};border:1.5px solid ${bordAlerta};border-radius:14px;padding:16px 20px;margin-bottom:4px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
-        <div>
-          <b style="font-family:var(--ag-font-display);font-size:14px">${a.bloqueado?'🔒 ':''}${esc(a.titulo)}</b>
-          <div style="margin-top:2px;font-size:13px;color:var(--ink-2)">${esc(a.texto)}</div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          ${d.extras>0&&!acesso.trial?`<span class="badge b-blue">💰 ${d.extras} extra${d.extras>1?'s':''}</span>`:''}
-          <span style="font-weight:700;font-size:15px;color:${cor}">${d.pct}%</span>
-          ${botao}
+      ?`<button class="pc-btn sec" onclick="irParaCheckout('${_slugSeguro(a.planoSlug)}','${(a.periodicidade==='anual'?'anual':'mensal')}')">${esc(a.cta)}</button>`
+      :`<button class="pc-btn pri" onclick="irParaCheckout()">${esc(a.cta)}</button>`):'')
+      +`<button class="pc-btn" onclick="abrirMinhaAssinatura()">Detalhes</button>`;
+    const ilimitado = d.limite === -1;
+    const centro = ilimitado ? `<b>${d.usadas}</b><span>usadas · ilimitado</span>` : `<b>${d.pct}%</b><span>${d.usadas} de ${d.limite} usadas</span>`;
+    const segs = ilimitado ? [{ v: 1, cor }] : [{ v: Math.min(d.pct, 100), cor }, { v: Math.max(0, 100 - d.pct), cor: 'transparent' }];
+    const alerta = a.bloqueado ? '' : d.alerta === 'critico' ? 'Limite atingido. Adquira créditos extras ou faça upgrade.' : d.alerta === 'urgente' ? 'Você está próximo do limite do seu plano.' : d.alerta ? 'Você já utilizou 80% das autorizações do seu plano.' : '';
+    banner.innerHTML=`<div class="pc">
+      <div class="pc-topo">
+        ${donutSVG(segs, 108, 12, centro)}
+        <div style="min-width:0">
+          <div class="pc-tit">${a.bloqueado?'<span class="badge b-red" style="margin-right:6px">Bloqueado</span>':''}${esc(a.titulo)}</div>
+          <div class="pc-txt">${esc(a.texto)}</div>
+          ${d.extras>0&&!acesso.trial?`<span class="badge b-blue" style="margin-top:8px">${d.extras} crédito${d.extras>1?'s':''} extra${d.extras>1?'s':''}</span>`:''}
         </div>
       </div>
-      <div style="height:8px;background:rgba(0,0,0,.08);border-radius:99px">
-        <div style="height:100%;border-radius:99px;background:${cor};width:${Math.min(d.pct,100)}%;transition:width .6s"></div>
-      </div>
-      ${d.alerta&&!a.bloqueado?`<p style="margin-top:8px;font-size:13px;font-weight:600;color:${cor}">${d.alerta==='critico'?'🔴 Limite atingido. Adquira créditos extras ou faça upgrade.':d.alerta==='urgente'?'🟠 Você está próximo do limite do seu plano.':'🟡 Você já utilizou 80% das autorizações do seu plano.'}</p>`:''}
+      ${alerta?`<div class="pc-alerta" style="color:${cor};background:${bgAlerta}">${alerta}</div>`:''}
+      <div class="pc-acoes">${botao}</div>
     </div>`;
   }catch(e){}
 }

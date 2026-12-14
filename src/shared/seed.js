@@ -21,8 +21,8 @@ async function seed(db) {
     for (const p of [
       { slug:'trial',     nome:'Trial',     limite:1,   valorMensal:0,     maxUsuarios:1,  ativo:true },
       { slug:'start',     nome:'Start',     limite:10,  valorMensal:29.90, maxUsuarios:1,  ativo:true },
-      { slug:'pro',       nome:'Pro',       limite:25,  valorMensal:49.90, maxUsuarios:2,  ativo:true },
-      { slug:'prime',     nome:'Prime',     limite:40,  valorMensal:79.90, maxUsuarios:5,  ativo:true },
+      { slug:'pro',       nome:'Pro',       limite:25,  valorMensal:49.90, maxUsuarios:6,  ativo:true },
+      { slug:'prime',     nome:'Prime',     limite:40,  valorMensal:79.90, maxUsuarios:11, ativo:true },
       { slug:'corporate', nome:'Corporate', limite:-1,  valorMensal:0,     maxUsuarios:-1, ativo:true },
       { slug:'enterprise',nome:'Enterprise',limite:100, valorMensal:0,     maxUsuarios:-1, ativo:true },
       { slug:'unlimited', nome:'Unlimited', limite:-1,  valorMensal:0,     maxUsuarios:-1, ativo:true }

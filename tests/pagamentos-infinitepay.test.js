@@ -131,7 +131,7 @@ test('contratação automática: checkout com preço do cadastro, confirmação 
   await t.test('página comercial: só Start, Pro e Prime, com os preços novos', async () => {
     const pub = (await api('GET', '/api/planos/publicos')).j;
     assert.deepEqual(pub.map(p => [p.slug, p.valorMensal, p.limite, p.maxUsuarios]),
-      [['start', 39.90, 10, 1], ['pro', 59.90, 25, 2], ['prime', 79.90, 40, 5]]);
+      [['start', 39.90, 10, 1], ['pro', 59.90, 25, 6], ['prime', 79.90, 40, 11]]);
   });
 
   const cad = await api('POST', '/api/cadastro', { tipoCliente: 'imobiliaria', nome: 'Imob Pagante', cnpj: '44.444.444/0001-44', creci: 'J-44', responsavel: 'Resp', email: 'pag@teste.invalid', senha: 'senha123', telefone: '48999999999' });
@@ -244,7 +244,9 @@ test('contratação automática: checkout com preço do cadastro, confirmação 
     const pagamentosAntes = JSON.stringify(ler('pagamentos').map(p => [p.orderNsu, p.valorCentavos, p.status]).sort());
     const subAntes = assinatura();
     const imobAntes = ler('imobiliarias').find(i => i._id === imobId);
-    const r = await api('PUT', `/api/admin/planos/${pro._id}`, { nome: 'Pro', limite: 30, valorMensal: 69.90, maxUsuarios: 2, ativo: true }, todos.token);
+    const usuariosAntes = (await api('GET', '/api/corretores', undefined, tok)).j.usuarios.limite;
+    assert.equal(usuariosAntes, 6, 'contratou o Pro com 6 usuários (1 gestor + 5 corretores)');
+    const r = await api('PUT', `/api/admin/planos/${pro._id}`, { nome: 'Pro', limite: 30, valorMensal: 69.90, maxUsuarios: 8, ativo: true }, todos.token);
     assert.equal(r.status, 200, JSON.stringify(r.j));
     const subDepois = assinatura();
     assert.equal(subDepois.valorMensal, 59.90, 'valor do contrato preservado');
@@ -253,6 +255,8 @@ test('contratação automática: checkout com preço do cadastro, confirmação 
     assert.equal(ler('imobiliarias').find(i => i._id === imobId).limiteAutorizacoes, imobAntes.limiteAutorizacoes);
     assert.equal(JSON.stringify(ler('pagamentos').map(p => [p.orderNsu, p.valorCentavos, p.status]).sort()), pagamentosAntes, 'pagamentos intocados');
     assert.equal((await api('GET', '/api/uso-plano', undefined, tok)).j.limite, 25);
+    assert.equal(ler('imobiliarias').find(i => i._id === imobId).maxUsuarios, 6, 'usuários do contrato preservados');
+    assert.equal((await api('GET', '/api/corretores', undefined, tok)).j.usuarios.limite, 6);
     // Nova contratação/renovação: preço e limite novos.
     const nova = await api('POST', '/api/pagamentos/criar', { planoId: pro._id }, tok);
     assert.equal(ipf.estado.links.at(-1).items[0].price, 6990);
@@ -262,5 +266,7 @@ test('contratação automática: checkout com preço do cadastro, confirmação 
     assert.equal(renovada.valorMensal, 69.90);
     assert.equal(renovada.limiteAutorizacoes, 30);
     assert.equal((await api('GET', '/api/uso-plano', undefined, tok)).j.limite, 30);
+    assert.equal(renovada.maxUsuarios, 8, 'renovação aplica o novo limite de usuários');
+    assert.equal((await api('GET', '/api/corretores', undefined, tok)).j.usuarios.limite, 8);
   });
 });

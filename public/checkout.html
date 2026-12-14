@@ -199,7 +199,7 @@ function renderResumo(){
   if(!p) return;
   const c = condicao(p);
   const anual = c.periodicidade === 'anual';
-  const usuarios = p.maxUsuarios === -1 ? 'Ilimitados' : p.maxUsuarios === 1 ? '1 usuário' : 'Até ' + p.maxUsuarios + ' usuários';
+  const usuarios = p.maxUsuarios === -1 ? 'Ilimitados' : p.maxUsuarios === 1 ? '1 usuário (sem corretores adicionais)' : p.maxUsuarios + ' no total (1 gestor + até ' + (p.maxUsuarios - 1) + ' corretor' + (p.maxUsuarios === 2 ? '' : 'es') + ')';
   const limite = p.limite === -1 ? 'Ilimitadas' : p.limite + ' por mês';
   let html = linha('Plano', p.nome) + linha('Modalidade', anual ? 'Anual' : 'Mensal')
     + linha('Período de acesso', anual ? '12 meses' : '30 dias')

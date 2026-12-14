@@ -41,7 +41,7 @@ const { carregarConfiguracao: carregarConfiguracaoGoogle, criarGoogleOidc } = re
 const rotasAuthGoogle = require('./routes/authGoogle');
 const logoTenant = require('./services/logoTenant');
 const { configurarBackup } = require('./src/services/backup');
-const { PLANOS_PADRAO, aplicarTabelaPrecos, condicoesPlano, calcularVencimento } = require('./src/services/planos/TabelaPrecos');
+const { PLANOS_PADRAO, aplicarTabelaPrecos, aplicarLimitesUsuarios, condicoesPlano, calcularVencimento } = require('./src/services/planos/TabelaPrecos');
 const { executarLembretes } = require('./src/services/assinatura/LembretesVencimento');
 
 const app  = express();
@@ -222,6 +222,9 @@ async function seed() {
   // Reajuste da tabela de preços (uma vez por versão; só db.planos e só
   // preço ainda igual ao da tabela anterior). Ver src/services/planos/TabelaPrecos.js.
   const tabela = await aplicarTabelaPrecos(db, log);
+  // Limites de usuários por plano: preserva o limite contratado de cada conta
+  // existente antes de atualizar os planos. Ver TabelaPrecos.js.
+  await aplicarLimitesUsuarios(db, log);
   if (tabela.alterados.length) console.log(`  ✓ Tabela de preços aplicada: ${tabela.alterados.join(', ')}`);
 
   // Pacotes de créditos padrão
@@ -421,6 +424,10 @@ function authMiddleware(roles = []) {
         const { acesso } = await carregarAcessoTenant(req.user.imobiliariaId);
         if (acesso.statusEfetivo === 'inexistente') return res.status(401).json({ erro: 'Sessão expirada. Faça login novamente.' });
         if (!acesso.podeConsultar) return res.status(403).json({ erro: acesso.motivo });
+        if (req.user.role === 'corretor' && req.user.userId &&
+            !(await db.usuarios.findOne({ _id: req.user.userId, ativo: true }))) {
+          return res.status(401).json({ erro: 'Sessão expirada. Faça login novamente.' });
+        }
       } catch(e) {
         return res.status(500).json({ erro: 'Erro interno.' });
       }
@@ -609,6 +616,7 @@ app.post('/api/admin/imobiliarias', authMiddleware(['super_admin']), async (req,
       corPrimaria: corPrimaria || '#04273B', corSecundaria: '#C9A227',
       planoId: plano?._id||null, planoSlug: plano?.slug||'pro', planoNome: plano?.nome||'Pro',
       limiteAutorizacoes: plano?.limite ?? 30,
+      maxUsuarios: plano?.maxUsuarios ?? 1,
       creditosExtras: 0,
       status: statusAdm,
       ativo: statusAdm !== 'inativo',
@@ -713,13 +721,14 @@ app.patch('/api/admin/imobiliarias/:id', authMiddleware(['super_admin']), async 
       if (plano) {
         await db.imobiliarias.update({ _id: req.params.id }, { $set: {
           planoId: plano._id, planoSlug: plano.slug, planoNome: plano.nome,
-          limiteAutorizacoes: limiteAutorizacoes !== undefined ? limiteAutorizacoes : plano.limite
+          limiteAutorizacoes: limiteAutorizacoes !== undefined ? limiteAutorizacoes : plano.limite,
+          maxUsuarios: plano.maxUsuarios ?? 1
         }});
         await comTravaTenant(req.params.id, async () => {
           const vigente = await obterAssinaturaVigente(req.params.id);
           if (vigente) await db.subscriptions.update({ _id: vigente._id }, { $set: {
             planoId: plano._id, planoSlug: plano.slug, planoNome: plano.nome,
-            limiteAutorizacoes: plano.limite, atualizadoEm: new Date().toISOString()
+            limiteAutorizacoes: plano.limite, maxUsuarios: plano.maxUsuarios ?? 1, atualizadoEm: new Date().toISOString()
           }});
         });
       }
@@ -812,6 +821,7 @@ const SubscriptionService = {
       billingType:          'monthly',
       valorMensal:          plano.valorMensal || 0,
       limiteAutorizacoes:   plano.limite,
+      maxUsuarios:          plano.maxUsuarios ?? 1,
       usedAutorizacoes:     0,
       extraAutorizacoes:    0,
       renewalDate:          renewal.toISOString(),
@@ -826,6 +836,7 @@ const SubscriptionService = {
       planoSlug:            plano.slug,
       planoNome:            plano.nome,
       limiteAutorizacoes:   plano.limite,
+      maxUsuarios:          plano.maxUsuarios ?? 1,
       subscriptionStatus:   status,
       atualizadoEm:         now.toISOString()
     }});
@@ -876,6 +887,7 @@ const SubscriptionService = {
       planoNome:          novoPlano.nome,
       valorMensal:        novoPlano.valorMensal || 0,
       limiteAutorizacoes: novoPlano.limite,
+      maxUsuarios:        novoPlano.maxUsuarios ?? 1,
       status:             'active',
       renewalDate:        renewal.toISOString(),
       atualizadoEm:       new Date().toISOString()
@@ -889,7 +901,7 @@ const SubscriptionService = {
     // Sync imobiliaria
     await db.imobiliarias.update({ _id: imobiliariaId }, { $set: {
       planoId: novoPlanoId, planoSlug: novoPlano.slug, planoNome: novoPlano.nome,
-      limiteAutorizacoes: novoPlano.limite, subscriptionStatus: 'active', atualizadoEm: new Date().toISOString()
+      limiteAutorizacoes: novoPlano.limite, maxUsuarios: novoPlano.maxUsuarios ?? 1, subscriptionStatus: 'active', atualizadoEm: new Date().toISOString()
     }});
   },
 
@@ -948,6 +960,7 @@ const SubscriptionService = {
       ultimoPedido:       pagamento.orderNsu,
       lembretesVencimento: {},
       limiteAutorizacoes: plano.limite,
+      maxUsuarios:        plano.maxUsuarios ?? 1,
       planoVencimento:    vencimento,
       renewalDate:        vencimento,
       atualizadoEm:       agora.toISOString()
@@ -957,6 +970,7 @@ const SubscriptionService = {
       planoSlug:          plano.slug,
       planoNome:          plano.nome,
       limiteAutorizacoes: plano.limite,
+      maxUsuarios:        plano.maxUsuarios ?? 1,
       subscriptionStatus: 'active',
       atualizadoEm:       agora.toISOString()
     }});
@@ -1336,7 +1350,7 @@ app.patch('/api/admin/imobiliarias/:id/plano', authMiddleware(['super_admin']), 
     const plano = await db.planos.findOne({ _id: planoId });
     if (!plano) return res.status(404).json({ erro: 'Plano não encontrado.' });
     await db.imobiliarias.update({ _id: req.params.id }, {
-      $set: { planoId, planoSlug: plano.slug, planoNome: plano.nome, limiteAutorizacoes: plano.limite, atualizadoEm: new Date().toISOString() }
+      $set: { planoId, planoSlug: plano.slug, planoNome: plano.nome, limiteAutorizacoes: plano.limite, maxUsuarios: plano.maxUsuarios ?? 1, atualizadoEm: new Date().toISOString() }
     });
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ erro: e.message }); }
@@ -1494,7 +1508,7 @@ async function criarContaTrial({ tipo, nome, cnpj, cpf, creci, responsavel, emai
       responsavel:{ nome:responsavel, email },
       corPrimaria:'#04273B', corSecundaria:'#C9A227',
       planoId:planoTrial._id, planoSlug:planoTrial.slug, planoNome:planoTrial.nome,
-      limiteAutorizacoes:planoTrial.limite, creditosExtras:0,
+      limiteAutorizacoes:planoTrial.limite, maxUsuarios:planoTrial.maxUsuarios ?? 1, creditosExtras:0,
       status:'inativo', ativo:false, origem,
       criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString()
     });
@@ -1666,20 +1680,35 @@ app.post('/api/fluxo-config', authMiddleware(['admin','super_admin']), async (re
 
 // Camada de autorização reutilizável — centraliza a regra "quem pode criar
 // usuário em qual tenant", antes espalhada como checagem inline em cada rota.
+// Vagas de usuários do tenant conforme o plano. maxUsuarios conta todos os
+// usuários do tenant, administrador incluído; corretor desativado continua
+// ocupando a vaga (pode ser reativado), corretor removido libera a vaga.
+// Em trial vale o plano 'trial', nunca o plano gravado na imobiliária.
+async function cotaUsuariosTenant(imobiliariaId) {
+  const { imob, planoTrial, acesso } = await carregarAcessoTenant(imobiliariaId);
+  if (!imob) return { imob: null, acesso };
+  const plano = acesso.trial ? planoTrial : await db.planos.findOne({ _id: imob.planoId });
+  // Fora do trial vale o limite contratado gravado na conta (contratação ou
+  // renovação); conta sem esse registro cai no plano atual.
+  const contratado = !acesso.trial && Number.isInteger(imob.maxUsuarios) ? imob.maxUsuarios : null;
+  const maxUsuarios = contratado ?? plano?.maxUsuarios ?? 1;
+  const filtro = { imobiliariaId, removido: { $ne: true } };
+  const usados = await db.usuarios.count(filtro);
+  const gestores = await db.usuarios.count({ ...filtro, role: 'admin' });
+  return { imob, acesso, plano, maxUsuarios, usados, gestores,
+    disponiveis: maxUsuarios === -1 ? -1 : Math.max(0, maxUsuarios - usados) };
+}
+
 async function autorizarCriacaoUsuario(actor) {
-  const { imob, planoTrial, acesso } = await carregarAcessoTenant(actor.imobiliariaId);
+  const { imob, acesso, maxUsuarios, usados } = await cotaUsuariosTenant(actor.imobiliariaId);
   if (!imob) return { permitido: false, status: 404, erro: 'Imobiliária não encontrada.' };
   if (imob.tipoCliente !== 'imobiliaria') {
     return { permitido: false, status: 403, erro: 'Corretor autônomo não pode cadastrar subusuários.' };
   }
   if (!acesso.podeOperar) return { permitido: false, status: 402, erro: acesso.motivo };
-  // maxUsuarios conta todos os usuários do tenant, administrador incluído.
-  // Em trial vale o plano 'trial', nunca o plano gravado na imobiliária.
-  const plano = acesso.trial ? planoTrial : await db.planos.findOne({ _id: imob.planoId });
-  const maxUsuarios = plano?.maxUsuarios ?? 1;
-  if (maxUsuarios !== -1) {
-    const total = await db.usuarios.count({ imobiliariaId: actor.imobiliariaId });
-    if (total >= maxUsuarios) return { permitido: false, status: 403, erro: 'Limite de usuários do plano atingido.' };
+  if (maxUsuarios !== -1 && usados >= maxUsuarios) {
+    return { permitido: false, status: 403, codigo: 'LIMITE_USUARIOS',
+      erro: `Limite de usuários do plano atingido (${usados} de ${maxUsuarios}). Faça upgrade do plano para adicionar mais corretores.` };
   }
   return { permitido: true };
 }
@@ -1692,20 +1721,26 @@ async function criarUsuarioTenant(actor, dados, role) {
   if (!nome || !email || !senha) return { ok:false, status:422, erro:'Nome, e-mail e senha são obrigatórios.' };
   if (senha.length < 6)          return { ok:false, status:422, erro:'A senha deve ter pelo menos 6 caracteres.' };
 
-  const autorizacao = await autorizarCriacaoUsuario(actor);
-  if (!autorizacao.permitido) return { ok:false, status:autorizacao.status, erro:autorizacao.erro };
-
   const hash = await bcrypt.hash(senha, 10);
-  const usuario = await comTravaEmail(email, async () => {
-    if (await db.usuarios.findOne({ email: email.toLowerCase().trim() })) return null;
-    return db.usuarios.insert({
-      nome, email: email.toLowerCase().trim(), senha: hash,
-      role, creci: creci||'', telefone: telefone||'',
-      imobiliariaId: actor.imobiliariaId, imobiliariaSlug: actor.imobiliariaSlug,
-      convidadoPor: actor.userId,
-      ativo: true, criadoEm: new Date().toISOString(), atualizadoEm: new Date().toISOString()
+  // Verificação do limite e gravação sob a mesma trava do tenant: cadastros
+  // simultâneos não ultrapassam o número de usuários do plano.
+  const resultado = await comTrava('usuarios:' + String(actor.imobiliariaId || ''), async () => {
+    const autorizacao = await autorizarCriacaoUsuario(actor);
+    if (!autorizacao.permitido) return { erro: autorizacao };
+    const novo = await comTravaEmail(email, async () => {
+      if (await db.usuarios.findOne({ email: email.toLowerCase().trim() })) return null;
+      return db.usuarios.insert({
+        nome, email: email.toLowerCase().trim(), senha: hash,
+        role, creci: creci||'', telefone: telefone||'',
+        imobiliariaId: actor.imobiliariaId, imobiliariaSlug: actor.imobiliariaSlug,
+        convidadoPor: actor.userId,
+        ativo: true, criadoEm: new Date().toISOString(), atualizadoEm: new Date().toISOString()
+      });
     });
+    return { usuario: novo };
   });
+  if (resultado.erro) return { ok:false, status:resultado.erro.status, erro:resultado.erro.erro, codigo:resultado.erro.codigo };
+  const usuario = resultado.usuario;
   if (!usuario) return { ok:false, status:422, erro:'E-mail já cadastrado.' };
 
   await log('corretor', `Corretor criado: ${nome} (${email})`, null, actor.imobiliariaId);
@@ -1717,7 +1752,7 @@ async function criarUsuarioTenant(actor, dados, role) {
 app.post('/api/usuarios', authMiddleware(['admin']), async (req, res) => {
   try {
     const r = await criarUsuarioTenant(req.user, req.body, 'corretor');
-    if (!r.ok) return res.status(r.status).json({ erro: r.erro });
+    if (!r.ok) return res.status(r.status).json({ erro: r.erro, ...(r.codigo ? { codigo: r.codigo } : {}) });
     res.json({ ok: true, usuario: r.usuario });
   } catch(e) { res.status(500).json({ erro: e.message }); }
 });
@@ -1727,7 +1762,7 @@ app.post('/api/usuarios', authMiddleware(['admin']), async (req, res) => {
 app.post('/api/corretores', authMiddleware(['admin']), async (req, res) => {
   try {
     const r = await criarUsuarioTenant(req.user, req.body, 'corretor');
-    if (!r.ok) return res.status(r.status).json({ erro: r.erro });
+    if (!r.ok) return res.status(r.status).json({ erro: r.erro, ...(r.codigo ? { codigo: r.codigo } : {}) });
     res.json({ ok: true, corretor: r.usuario });
   } catch(e) { res.status(500).json({ erro: e.message }); }
 });
@@ -1735,15 +1770,49 @@ app.post('/api/corretores', authMiddleware(['admin']), async (req, res) => {
 // Listar corretores do próprio tenant (Admin) — allowlist estrita de campos,
 // resposta já envelopada em objeto para permitir adicionar metadados de
 // paginação (total, page, pageSize) no futuro sem quebrar contrato existente.
+// `usuarios` informa as vagas do plano para a aba Corretores (só leitura).
 app.get('/api/corretores', authMiddleware(['admin']), async (req, res) => {
   try {
     const lista = await db.usuarios
-      .find({ imobiliariaId: req.user.imobiliariaId, role: 'corretor' })
+      .find({ imobiliariaId: req.user.imobiliariaId, role: 'corretor', removido: { $ne: true } })
       .sort({ nome: 1 });
     const corretores = lista.map(({ _id, nome, email, creci, telefone, ativo, criadoEm }) => ({
       _id, nome, email, creci, telefone, ativo, criadoEm
     }));
-    res.json({ corretores });
+    const cota = await cotaUsuariosTenant(req.user.imobiliariaId);
+    const autorizacao = await autorizarCriacaoUsuario(req.user);
+    const usuarios = cota.imob ? {
+      usados: cota.usados, limite: cota.maxUsuarios, disponiveis: cota.disponiveis,
+      gestores: cota.gestores,
+      corretores: { ocupadas: cota.usados - cota.gestores,
+        limite: cota.maxUsuarios === -1 ? -1 : Math.max(0, cota.maxUsuarios - cota.gestores), disponiveis: cota.disponiveis },
+      plano: cota.plano?.nome || null, trial: !!cota.acesso.trial,
+      podeAdicionar: autorizacao.permitido, motivo: autorizacao.permitido ? null : autorizacao.erro,
+      codigo: autorizacao.codigo || null
+    } : null;
+    res.json({ corretores, usuarios });
+  } catch(e) { res.status(500).json({ erro: e.message }); }
+});
+
+// Remover corretor do próprio tenant (Admin). Remoção lógica: o registro fica
+// (autorizações, logs e Dossiês continuam apontando para ele), o acesso é
+// encerrado na hora, a vaga do plano é liberada e o e-mail fica livre para um
+// novo cadastro (guardado em emailRemovido para auditoria).
+app.delete('/api/corretores/:id', authMiddleware(['admin']), async (req, res) => {
+  try {
+    const alvo = await db.usuarios.findOne({
+      _id: req.params.id, imobiliariaId: req.user.imobiliariaId, role: 'corretor', removido: { $ne: true }
+    });
+    if (!alvo) return res.status(404).json({ erro: 'Corretor não encontrado.' });
+    const agora = new Date().toISOString();
+    await comTravaEmail(alvo.email, async () => {
+      await db.usuarios.update({ _id: alvo._id }, {
+        $set: { ativo: false, removido: true, removidoEm: agora, removidoPor: req.user.userId, emailRemovido: alvo.email, atualizadoEm: agora },
+        $unset: { email: true }
+      });
+    });
+    await log('corretor', `Corretor removido: ${alvo.nome} (${alvo.email})`, null, req.user.imobiliariaId);
+    res.json({ ok: true });
   } catch(e) { res.status(500).json({ erro: e.message }); }
 });
 
@@ -1755,7 +1824,7 @@ app.get('/api/corretores', authMiddleware(['admin']), async (req, res) => {
 app.patch('/api/corretores/:id', authMiddleware(['admin']), async (req, res) => {
   try {
     const alvo = await db.usuarios.findOne({
-      _id: req.params.id, imobiliariaId: req.user.imobiliariaId, role: 'corretor'
+      _id: req.params.id, imobiliariaId: req.user.imobiliariaId, role: 'corretor', removido: { $ne: true }
     });
     if (!alvo) return res.status(404).json({ erro: 'Corretor não encontrado.' });
 
@@ -1793,7 +1862,7 @@ app.patch('/api/corretores/:id', authMiddleware(['admin']), async (req, res) => 
 app.patch('/api/corretores/:id/status', authMiddleware(['admin']), async (req, res) => {
   try {
     const alvo = await db.usuarios.findOne({
-      _id: req.params.id, imobiliariaId: req.user.imobiliariaId, role: 'corretor'
+      _id: req.params.id, imobiliariaId: req.user.imobiliariaId, role: 'corretor', removido: { $ne: true }
     });
     if (!alvo) return res.status(404).json({ erro: 'Corretor não encontrado.' });
 
@@ -1824,7 +1893,7 @@ app.patch('/api/corretores/:id/status', authMiddleware(['admin']), async (req, r
 app.patch('/api/corretores/:id/senha', authMiddleware(['admin']), async (req, res) => {
   try {
     const alvo = await db.usuarios.findOne({
-      _id: req.params.id, imobiliariaId: req.user.imobiliariaId, role: 'corretor'
+      _id: req.params.id, imobiliariaId: req.user.imobiliariaId, role: 'corretor', removido: { $ne: true }
     });
     if (!alvo) return res.status(404).json({ erro: 'Corretor não encontrado.' });
 

@@ -456,7 +456,7 @@ footer > p{max-width:1160px;margin:14px auto 0!important;padding-top:14px;border
           <li>Relatórios</li>
           <li>Assinatura Digital</li>
         </ul>
-        <div class="plano-nota" data-plano-nota="start" style="display:none">Usuários adicionais disponíveis para imobiliárias.</div>
+        <div class="plano-nota" data-plano-nota="start">Para o corretor autônomo. Sem corretores adicionais.</div>
         <button type="button" class="btn plano-cta" data-campo="cta" onclick="contratarPlano('start')">Contratar Start</button>
       </div>
 
@@ -471,13 +471,13 @@ footer > p{max-width:1160px;margin:14px auto 0!important;padding-top:14px;border
         <div class="plano-desc">Corretor ou imobiliária</div>
         <ul class="plano-lista">
           <li><span data-plano-limite="pro">25 autorizações por mês</span></li>
-          <li><span data-plano-usuarios="pro">2 usuários</span></li>
+          <li><span data-plano-usuarios="pro">1 gestor + até 5 corretores</span></li>
           <li>Dashboard Gerencial</li>
           <li>Relatórios</li>
           <li>Gestão de Equipes</li>
           <li>Assinatura Digital</li>
         </ul>
-        <div class="plano-nota" data-plano-nota="pro">Usuários adicionais disponíveis para imobiliárias.</div>
+        <div class="plano-nota" data-plano-nota="pro">6 usuários no total, gestor incluído.</div>
         <button type="button" class="btn btn-gold plano-cta" data-campo="cta" onclick="contratarPlano('pro')">Contratar Pro</button>
       </div>
 
@@ -491,13 +491,13 @@ footer > p{max-width:1160px;margin:14px auto 0!important;padding-top:14px;border
         <div class="plano-desc">Imobiliária com equipe</div>
         <ul class="plano-lista">
           <li><span data-plano-limite="prime">40 autorizações por mês</span></li>
-          <li><span data-plano-usuarios="prime">Até 5 usuários</span></li>
+          <li><span data-plano-usuarios="prime">1 gestor + até 10 corretores</span></li>
           <li>Dashboard Gerencial</li>
           <li>Relatórios</li>
           <li>Gestão de Equipes</li>
           <li>Assinatura Digital</li>
         </ul>
-        <div class="plano-nota" data-plano-nota="prime">Usuários adicionais disponíveis para imobiliárias.</div>
+        <div class="plano-nota" data-plano-nota="prime">11 usuários no total, gestor incluído.</div>
         <button type="button" class="btn plano-cta" data-campo="cta" onclick="contratarPlano('prime')">Contratar Prime</button>
       </div>
 
@@ -508,7 +508,7 @@ footer > p{max-width:1160px;margin:14px auto 0!important;padding-top:14px;border
         <div class="plano-desc">Grande rede ou franquia</div>
         <ul class="plano-lista">
           <li>Mais de 40 autorizações por mês</li>
-          <li>Mais de 5 usuários</li>
+          <li>Mais de 11 usuários</li>
           <li>Dashboard Gerencial</li>
           <li>Relatórios</li>
           <li>Gestão de Equipes</li>
@@ -922,9 +922,10 @@ function renderPlanos(){
     const lim = card.querySelector('[data-plano-limite]');
     if(lim && Number.isInteger(p.limite)) lim.textContent = p.limite === -1 ? 'Autorizações ilimitadas' : p.limite + ' autorizações por mês';
     const usu = card.querySelector('[data-plano-usuarios]');
-    if(usu && Number.isInteger(p.maxUsuarios)) usu.textContent = p.maxUsuarios === -1 ? 'Usuários ilimitados' : p.maxUsuarios === 1 ? '1 usuário' : 'Até ' + p.maxUsuarios + ' usuários';
+    // Usuários = 1 gestor + corretores adicionais (o gestor conta como usuário).
+    if(usu && Number.isInteger(p.maxUsuarios)) usu.textContent = p.maxUsuarios === -1 ? 'Usuários ilimitados' : p.maxUsuarios === 1 ? '1 usuário' : '1 gestor + até ' + (p.maxUsuarios - 1) + ' corretor' + (p.maxUsuarios === 2 ? '' : 'es');
     const nota = card.querySelector('[data-plano-nota]');
-    if(nota && Number.isInteger(p.maxUsuarios)) nota.style.display = (p.maxUsuarios === -1 || p.maxUsuarios > 1) ? '' : 'none';
+    if(nota && Number.isInteger(p.maxUsuarios)) nota.textContent = p.maxUsuarios === -1 ? 'Usuários ilimitados.' : p.maxUsuarios === 1 ? 'Para o corretor autônomo. Sem corretores adicionais.' : p.maxUsuarios + ' usuários no total, gestor incluído.';
   });
   const nota = document.getElementById('periodoNota');
   nota.textContent = _periodoPlanos === 'anual'

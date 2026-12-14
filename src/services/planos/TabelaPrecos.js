@@ -36,14 +36,28 @@ const tabela = (slug) => TABELA_VIGENTE.precos[slug];
 const PLANOS_PADRAO = [
   { slug: 'trial',      nome: 'Trial',      limite: 1,   valorMensal: 0,                   maxUsuarios: 1,  ativo: true },
   { slug: 'start',      nome: 'Start',      limite: 10,  valorMensal: tabela('start').novo, valorAnual: tabela('start').anual, maxUsuarios: 1, ativo: true },
-  { slug: 'pro',        nome: 'Pro',        limite: 25,  valorMensal: tabela('pro').novo,   valorAnual: tabela('pro').anual,   maxUsuarios: 2, ativo: true },
-  { slug: 'prime',      nome: 'Prime',      limite: 40,  valorMensal: tabela('prime').novo, valorAnual: tabela('prime').anual, maxUsuarios: 5, ativo: true },
+  { slug: 'pro',        nome: 'Pro',        limite: 25,  valorMensal: tabela('pro').novo,   valorAnual: tabela('pro').anual,   maxUsuarios: 6, ativo: true },
+  { slug: 'prime',      nome: 'Prime',      limite: 40,  valorMensal: tabela('prime').novo, valorAnual: tabela('prime').anual, maxUsuarios: 11, ativo: true },
   { slug: 'corporate',  nome: 'Corporate',  limite: -1,  valorMensal: 0,                   maxUsuarios: -1, ativo: true },
   { slug: 'enterprise', nome: 'Enterprise', limite: 100, valorMensal: 0,                   maxUsuarios: -1, ativo: true },
   { slug: 'unlimited',  nome: 'Unlimited',  limite: -1,  valorMensal: 0,                   maxUsuarios: -1, ativo: true }
 ];
 
 const CHAVE_CONFIG = 'tabela_precos_planos';
+
+// Usuários por plano (gestor incluído): Start 1 (corretor autônomo, sem
+// corretores adicionais); Pro 1 gestor + 5 corretores = 6; Prime 1 gestor +
+// 10 corretores = 11. Vale para novas contratações e renovações: cada conta
+// guarda o próprio limite (imobiliarias.maxUsuarios), como limiteAutorizacoes.
+const USUARIOS_VIGENTES = {
+  versao: '2026-12-usuarios-v1',
+  planos: {
+    start: { anterior: 1, novo: 1 },
+    pro:   { anterior: 2, novo: 6 },
+    prime: { anterior: 5, novo: 11 }
+  }
+};
+const CHAVE_USUARIOS = 'limites_usuarios_planos';
 const VALOR_MINIMO_CENTAVOS = 100;
 const centavos = (v) => Math.round(Number(v) * 100);
 const valido = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -121,7 +135,46 @@ async function aplicarTabelaPrecos(db, log = async () => {}) {
   return { aplicada: true, alterados, preservados };
 }
 
+/**
+ * Aplica USUARIOS_VIGENTES uma vez (marcador em db.config). Idempotente.
+ * Ordem: 1) cada conta existente sem limite próprio recebe o limite do plano
+ * que tem HOJE (contratos ativos não mudam retroativamente); 2) só então o
+ * plano passa ao novo limite — e só se ainda tiver o limite anterior (valor
+ * personalizado pelo Super Admin é preservado).
+ */
+async function aplicarLimitesUsuarios(db, log = async () => {}) {
+  const marcador = await db.config.findOne({ _key: CHAVE_USUARIOS });
+  if (marcador && marcador.valor === USUARIOS_VIGENTES.versao) return { aplicada: false, contas: 0, alterados: [], preservados: [] };
+
+  const planos = await db.planos.find({});
+  const porId = new Map(planos.map(p => [p._id, p]));
+  let contas = 0;
+  for (const imob of await db.imobiliarias.find({})) {
+    if (Number.isInteger(imob.maxUsuarios)) continue;
+    const atual = porId.get(imob.planoId);
+    const limite = Number.isInteger(atual && atual.maxUsuarios) ? atual.maxUsuarios : 1;
+    contas += await db.imobiliarias.update({ _id: imob._id, maxUsuarios: { $exists: false } }, { $set: { maxUsuarios: limite } });
+  }
+  const alterados = [], preservados = [];
+  for (const [slug, { anterior, novo }] of Object.entries(USUARIOS_VIGENTES.planos)) {
+    const plano = planos.find(p => p.slug === slug);
+    if (!plano || plano.maxUsuarios === novo) continue;
+    if (plano.maxUsuarios !== anterior) { preservados.push(slug); continue; }
+    const n = await db.planos.update({ _id: plano._id, maxUsuarios: anterior },
+      { $set: { maxUsuarios: novo, atualizadoEm: new Date().toISOString() } });
+    if (n === 1) alterados.push(`${slug}:${anterior}→${novo}`);
+  }
+  await db.config.update({ _key: CHAVE_USUARIOS },
+    { _key: CHAVE_USUARIOS, valor: USUARIOS_VIGENTES.versao, atualizadoEm: new Date().toISOString() }, { upsert: true });
+  if (contas || alterados.length || preservados.length) {
+    await log('admin', `Limites de usuários ${USUARIOS_VIGENTES.versao}: ${contas} conta(s) com limite contratado preservado; planos alterados [${alterados.join(',')}]`
+      + (preservados.length ? `; preservados (valor personalizado) [${preservados.join(',')}]` : ''));
+  }
+  return { aplicada: true, contas, alterados, preservados };
+}
+
 module.exports = {
   TABELA_VIGENTE, PERIODICIDADES, PLANOS_PADRAO, CHAVE_CONFIG,
-  aplicarTabelaPrecos, condicoesPlano, calcularVencimento
+  USUARIOS_VIGENTES, CHAVE_USUARIOS,
+  aplicarTabelaPrecos, aplicarLimitesUsuarios, condicoesPlano, calcularVencimento
 };
