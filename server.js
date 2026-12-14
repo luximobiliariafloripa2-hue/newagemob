@@ -41,7 +41,8 @@ const { carregarConfiguracao: carregarConfiguracaoGoogle, criarGoogleOidc } = re
 const rotasAuthGoogle = require('./routes/authGoogle');
 const logoTenant = require('./services/logoTenant');
 const { configurarBackup } = require('./src/services/backup');
-const { PLANOS_PADRAO, aplicarTabelaPrecos } = require('./src/services/planos/TabelaPrecos');
+const { PLANOS_PADRAO, aplicarTabelaPrecos, condicoesPlano, calcularVencimento } = require('./src/services/planos/TabelaPrecos');
+const { executarLembretes } = require('./src/services/assinatura/LembretesVencimento');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -910,7 +911,10 @@ const SubscriptionService = {
     }
     const vencAtual = sub.planoVencimento ? new Date(sub.planoVencimento) : null;
     const base = normalizarStatusFinanceiro(sub.status) === 'active' && vencAtual && vencAtual > agora ? vencAtual : agora;
-    const vencimento = new Date(base.getTime() + DIAS_CICLO_PAGO*24*60*60*1000).toISOString();
+    // Mensal: +30 dias; anual: +12 meses — sempre a partir do vencimento ainda
+    // válido (nenhum período já pago é perdido) ou de agora.
+    const periodicidade = pagamento.periodicidade === 'anual' ? 'anual' : 'mensal';
+    const vencimento = calcularVencimento(base, periodicidade).toISOString();
     if (sub.planoId !== plano._id) {
       await db.subscription_history.insert({
         imobiliariaId,
@@ -930,7 +934,19 @@ const SubscriptionService = {
       planoId:            plano._id,
       planoSlug:          plano.slug,
       planoNome:          plano.nome,
-      valorMensal:        pagamento.valorCentavos / 100,
+      // valorMensal = equivalente mensal do que foi pago (anual ÷ 12), usado no
+      // MRR; o contratado fica íntegro em valorContratadoCentavos.
+      valorMensal:        periodicidade === 'anual' ? Math.round(pagamento.valorCentavos / 12) / 100 : pagamento.valorCentavos / 100,
+      periodicidade,
+      billingType:        periodicidade === 'anual' ? 'annual' : 'monthly',
+      valorContratadoCentavos: pagamento.valorCentavos,
+      valorOriginalCentavos:   pagamento.valorOriginalCentavos ?? pagamento.valorCentavos,
+      descontoCentavos:        pagamento.descontoCentavos ?? 0,
+      contratadoEm:       pagamento.criadoEm,
+      ativadoEm:          agora.toISOString(),
+      inicioVigencia:     base.toISOString(),
+      ultimoPedido:       pagamento.orderNsu,
+      lembretesVencimento: {},
       limiteAutorizacoes: plano.limite,
       planoVencimento:    vencimento,
       renewalDate:        vencimento,
@@ -944,6 +960,25 @@ const SubscriptionService = {
       subscriptionStatus: 'active',
       atualizadoEm:       agora.toISOString()
     }});
+    return { inicio: base.toISOString(), fim: vencimento };
+  },
+
+  // Estorno registrado pelo Super Admin: retira do vencimento exatamente o
+  // período que aquele pagamento concedeu (vigenciaInicio → vigenciaFim).
+  // Se o resultado já passou, o acesso fica vencido a partir de agora.
+  async reverterPorEstorno(imobiliariaId, pagamento, agora) {
+    return comTravaTenant(imobiliariaId, async () => {
+      const sub = await this.get(imobiliariaId);
+      if (!sub || !sub.planoVencimento || !pagamento.vigenciaInicio || !pagamento.vigenciaFim) return { vencimento: sub?.planoVencimento || null };
+      const concedido = Date.parse(pagamento.vigenciaFim) - Date.parse(pagamento.vigenciaInicio);
+      const novo = new Date(Math.max(Date.parse(sub.planoVencimento) - concedido, agora.getTime())).toISOString();
+      await db.subscriptions.update({ _id: sub._id }, { $set: { planoVencimento: novo, renewalDate: novo, atualizadoEm: agora.toISOString() } });
+      await db.subscription_history.insert({
+        imobiliariaId, previousPlanId: sub.planoId, previousPlanNome: sub.planoNome, newPlanId: sub.planoId, newPlanNome: sub.planoNome,
+        changedBy: 'estorno', motivo: `Estorno do pagamento ${pagamento.orderNsu}: vencimento ${sub.planoVencimento} → ${novo}`, criadoEm: agora.toISOString()
+      });
+      return { vencimento: novo };
+    });
   },
 
   async resetarConsumo(imobiliariaId) {
@@ -994,7 +1029,6 @@ const SubscriptionService = {
 };
 
 const STATUS_FINANCEIROS = ['trial', 'active', 'pending'];
-const DIAS_CICLO_PAGO = 30;
 
 // Entrada do Super Admin para o eixo administrativo; 'cancelado' (opção do
 // formulário de edição) equivale a inativo. Retorna null se inválido.
@@ -1156,19 +1190,34 @@ app.get('/api/admin/planos', authMiddleware(['super_admin']), async (_req, res) 
   res.json(lista);
 });
 
+// Valor anual (total dos 12 meses). undefined = não informado; null = sem
+// modalidade anual; false = inválido. Vazio desliga o anual do plano.
+function valorAnualEntrada(v) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '' || v === 0 || v === '0') return null;
+  const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
+  return Number.isFinite(n) && n >= 1 ? Math.round(n * 100) / 100 : false;
+}
+
 app.post('/api/admin/planos', authMiddleware(['super_admin']), async (req, res) => {
   try {
-    const { nome, limite, valor } = req.body;
+    const { nome, limite, valor, valorMensal, valorAnual, maxUsuarios } = req.body;
     if (!nome || limite === undefined) return res.status(422).json({ erro: 'Nome e limite são obrigatórios.' });
+    const anual = valorAnualEntrada(valorAnual);
+    if (anual === false) return res.status(422).json({ erro: 'Valor anual inválido.' });
     const slug = nome.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-    const plano = await db.planos.insert({ slug, nome, limite: parseInt(limite), valor: parseFloat(valor||0), ativo: true, criadoEm: new Date().toISOString() });
+    // valorMensal é o campo lido por checkout e landing (antes gravava só 'valor').
+    const plano = await db.planos.insert({ slug, nome, limite: parseInt(limite), valorMensal: parseFloat((valorMensal ?? valor) || 0),
+      ...(anual !== undefined ? { valorAnual: anual } : {}), maxUsuarios: parseInt(maxUsuarios || 1), ativo: true, criadoEm: new Date().toISOString() });
     res.json(plano);
   } catch(e) { res.status(500).json({ erro: e.message }); }
 });
 
 app.put('/api/admin/planos/:id', authMiddleware(['super_admin']), async (req, res) => {
   try {
-    const { nome, limite, valorMensal, maxUsuarios, ativo } = req.body;
+    const { nome, limite, valorMensal, valorAnual, maxUsuarios, ativo } = req.body;
+    const anual = valorAnualEntrada(valorAnual);
+    if (anual === false) return res.status(422).json({ erro: 'Valor anual inválido.' });
     if (!nome || limite === undefined) return res.status(422).json({ erro: 'Nome e limite são obrigatórios.' });
     // Atualização parcial segura: preço, usuários e ativo só mudam se enviados
     // (antes, a ausência zerava o preço, voltava usuários a 1 e reativava o plano).
@@ -1177,6 +1226,7 @@ app.put('/api/admin/planos/:id', authMiddleware(['super_admin']), async (req, re
     const update = { nome, limite: parseInt(limite), atualizadoEm: new Date().toISOString() };
     if (valorMensal !== undefined) update.valorMensal = parseFloat(valorMensal || 0);
     if (maxUsuarios !== undefined) update.maxUsuarios = parseInt(maxUsuarios || 1);
+    if (anual !== undefined) update.valorAnual = anual;
     if (ativo !== undefined) update.ativo = ativo;
     await db.planos.update({ _id: req.params.id }, { $set: update });
     // Preço e limite novos valem só para novas contratações e renovações: o
@@ -1216,9 +1266,11 @@ app.get('/api/planos/publicos', async (_req, res) => {
   try {
     const planos = await db.planos.find({ ativo: true });
     res.json(planos
-      .filter(p => p.slug !== 'trial' && typeof p.valorMensal === 'number' && Number.isFinite(p.valorMensal) && Math.round(p.valorMensal * 100) >= 100)
-      .sort((a, b) => a.valorMensal - b.valorMensal)
-      .map(p => ({ _id: p._id, slug: p.slug, nome: p.nome, valorMensal: p.valorMensal, limite: p.limite, maxUsuarios: p.maxUsuarios })));
+      .map(p => ({ p, mensal: condicoesPlano(p, 'mensal'), anual: condicoesPlano(p, 'anual') }))
+      .filter(x => x.mensal !== null)
+      .sort((a, b) => a.mensal.valorCentavos - b.mensal.valorCentavos)
+      .map(({ p, mensal, anual }) => ({ _id: p._id, slug: p.slug, nome: p.nome, valorMensal: p.valorMensal, limite: p.limite, maxUsuarios: p.maxUsuarios,
+        valorAnual: anual ? p.valorAnual : null, condicoes: { mensal, anual } })));
   } catch(e) { res.status(500).json({ erro: 'Erro interno.' }); }
 });
 
@@ -3272,7 +3324,7 @@ app.get('/api/admin/billing/metricas', authMiddleware(['super_admin']), async (_
 // Listar todas as subscriptions com dados enriquecidos
 app.get('/api/admin/subscriptions', authMiddleware(['super_admin']), async (req, res) => {
   try {
-    const { plano, status, tipo, search } = req.query;
+    const { plano, status, tipo, search, periodicidade } = req.query;
     let imobs = await db.imobiliarias.find({});
     if (tipo)   imobs = imobs.filter(i => i.tipoCliente === tipo);
     if (search) imobs = imobs.filter(i => i.nome?.toLowerCase().includes(search.toLowerCase()) || i.email?.toLowerCase().includes(search.toLowerCase()));
@@ -3307,13 +3359,23 @@ app.get('/api/admin/subscriptions', authMiddleware(['super_admin']), async (req,
         renewalDate:      sub?.renewalDate || null,
         trialExpiration:  sub?.trialExpiration || null,
         subscriptionId:   sub?._id || null,
-        criadoEm:         imob.criadoEm
+        criadoEm:         imob.criadoEm,
+        // Contrato vigente (snapshot do último pagamento aplicado).
+        periodicidade:    sub?.periodicidade || 'mensal',
+        valorOriginalCentavos:   sub?.valorOriginalCentavos ?? null,
+        descontoCentavos:        sub?.descontoCentavos ?? null,
+        valorContratadoCentavos: sub?.valorContratadoCentavos ?? null,
+        contratadoEm:     sub?.contratadoEm || null,
+        inicioVigencia:   sub?.inicioVigencia || null,
+        vencimento:       sub?.planoVencimento || null,
+        ultimoPedido:     sub?.ultimoPedido || null
       };
     }));
 
     let filtered = result;
     if (plano)  filtered = filtered.filter(r => r.planoSlug === plano);
     if (status) filtered = filtered.filter(r => r.status === status);
+    if (periodicidade) filtered = filtered.filter(r => r.periodicidade === periodicidade);
 
     res.json(filtered.sort((a,b) => new Date(b.criadoEm) - new Date(a.criadoEm)));
   } catch(e) { res.status(500).json({ erro: e.message }); }
@@ -3392,7 +3454,22 @@ app.get('/api/minha-assinatura', authMiddleware(['admin','corretor']), async (re
     const disponiveis = limite === -1 ? -1 : Math.max(0, limite + extras - usadas);
     const pct = limite > 0 ? Math.min(Math.round(usadas / limite * 100), 100) : 0;
     const { podeOperar, statusEfetivo, motivo, trial } = acesso;
-    res.json({ sub, usadas, limite, extras, disponiveis, pct,
+    // Vigência e ciclo mensal de limites (o uso zera no dia 1º de cada mês,
+    // mesma regra de contarUsoPlanoMes — também para quem contratou o anual).
+    const agora = new Date();
+    const venc = sub?.planoVencimento ? new Date(sub.planoVencimento) : null;
+    const contrato = sub ? {
+      periodicidade: sub.periodicidade || 'mensal',
+      inicioVigencia: sub.inicioVigencia || null,
+      contratadoEm: sub.contratadoEm || null,
+      vencimento: venc ? venc.toISOString() : null,
+      diasRestantes: venc ? Math.max(0, Math.ceil((venc - agora) / 86400000)) : null,
+      valorContratadoCentavos: sub.valorContratadoCentavos ?? null,
+      valorOriginalCentavos: sub.valorOriginalCentavos ?? null,
+      descontoCentavos: sub.descontoCentavos ?? null,
+      limitesRenovamEm: new Date(agora.getFullYear(), agora.getMonth() + 1, 1).toISOString()
+    } : null;
+    res.json({ sub, contrato, usadas, limite, extras, disponiveis, pct,
       alerta: pct >= 100 ? 'critico' : pct >= 90 ? 'urgente' : pct >= 80 ? 'aviso' : null,
       acesso: { statusEfetivo, podeOperar, motivo, trial } });
   } catch(e) { res.status(500).json({ erro: e.message }); }
@@ -3868,14 +3945,18 @@ function lerContatoCorporate(valor) {
   return null;
 }
 const CONTATO_CORPORATE = lerContatoCorporate(process.env.CORPORATE_CONTACT_URL);
-app.get('/api/config-publica', (_req, res) => res.json({ contatoCorporate: CONTATO_CORPORATE, authGoogle: !!googleOidc }));
+// parcelasSemJuros: quantas parcelas têm a taxa absorvida pelo AGEMOB no checkout
+// (0 = taxas do parcelamento com o comprador). As páginas só anunciam
+// "sem juros" quando cobre as 12 parcelas.
+app.get('/api/config-publica', (_req, res) => res.json({ contatoCorporate: CONTATO_CORPORATE, authGoogle: !!googleOidc, parcelasSemJuros: infinitepay.parcelasSemJuros || 0 }));
 
 // ═══════════════════════════════════════════════════════
 // PAGAMENTOS — InfinitePay (M9-02). Antes do catch-all.
 // ═══════════════════════════════════════════════════════
 const infinitepayRotas = rotasInfinitepay({
   db, authMiddleware, carregarAcessoTenant, log, getBaseUrl, infinitepay,
-  ativarPorPagamento: (imobiliariaId, pagamento, agora) => SubscriptionService.ativarPorPagamento(imobiliariaId, pagamento, agora)
+  ativarPorPagamento: (imobiliariaId, pagamento, agora) => SubscriptionService.ativarPorPagamento(imobiliariaId, pagamento, agora),
+  reverterPorEstorno: (imobiliariaId, pagamento, agora) => SubscriptionService.reverterPorEstorno(imobiliariaId, pagamento, agora)
 });
 app.use('/api/pagamentos', infinitepayRotas.pagamentos);
 app.use('/api/webhooks', infinitepayRotas.webhooks);
@@ -3909,6 +3990,16 @@ app.get('/{*path}', (req, res) => {
 // tratamento continua o mesmo. Desligado, apenas chama next(err).
 app.use(backup.middlewareErros);
 
+// Lembretes de vencimento das assinaturas anuais (30/15/7/0 dias), por
+// e-mail; só informam, nunca cobram. Sem Brevo configurada, não rodam.
+function agendarLembretesVencimento() {
+  if (!process.env.BREVO_API_KEY || !process.env.BREVO_SENDER) return;
+  const rodada = () => executarLembretes({ db, baseUrl: getBaseUrl(), log,
+    enviarEmail: (destino, assunto, texto, html) => enviarEmailBrevo(destino, assunto, texto, html) }).catch(() => {});
+  const primeira = setTimeout(rodada, 5 * 60 * 1000); if (primeira.unref) primeira.unref();
+  const periodica = setInterval(rodada, 6 * 60 * 60 * 1000); if (periodica.unref) periodica.unref();
+}
+
 // ═══════════════════════════════════════════════════════
 // START
 // ═══════════════════════════════════════════════════════
@@ -3917,6 +4008,7 @@ seed().then(garantirIndicesUnicos).then(() => {
     console.log(`\n  AGEMOB v2 rodando em http://localhost:${PORT}`);
     console.log(`  BASE_URL: ${process.env.BASE_URL || '(automático)'}\n`);
     backup.iniciar();
+    agendarLembretesVencimento();
   });
   // Desligamento seguro (só com o backup ativo; desligado, não instala nada):
   // recusa novas escritas com 503, espera as operações críticas e

@@ -57,3 +57,17 @@ agemob/
 ├── storage/originais/     # PDFs gerados
 └── storage/assinados/     # PDFs assinados + certificados
 ```
+
+## Planos e pagamentos (InfinitePay)
+
+- **Preços:** fonte única em `db.planos` (`valorMensal`, `valorAnual` = total dos 12 meses). Tabela padrão e reajustes versionados em `src/services/planos/TabelaPrecos.js` (aplicados uma vez na subida, só em planos com o preço anterior). Edição pelo Super Admin vale só para novas contratações e renovações.
+- **Mensal:** um pagamento libera 30 dias. **Anual:** um único pagamento do total libera 12 meses; o comprador escolhe Pix ou cartão em até 12x no checkout da InfinitePay. Limites de autorizações são sempre mensais (zeram no dia 1º).
+- **Confirmação:** só por `POST /payment_check` da InfinitePay (o webhook não é assinado e só dispara a consulta). Plano, periodicidade e valor vêm sempre do servidor.
+- **Estorno/cancelamento:** feitos no app da InfinitePay; o Super Admin registra o estorno no AGEMOB (🧾 Pagamentos → ↩), o que retira o período concedido.
+- **Lembretes:** assinaturas anuais recebem e-mail 30, 15 e 7 dias antes e no dia do vencimento (requer `BREVO_API_KEY`/`BREVO_SENDER`). Sem renovação ou cobrança automática.
+
+| Variável | Uso |
+|---|---|
+| `INFINITEPAY_API_KEY`, `INFINITEPAY_HANDLE` | Credenciais (obrigatórias em produção) |
+| `INFINITEPAY_PARCELAS_SEM_JUROS` | 0–12 (padrão 0). Parcelas com taxa absorvida pelo AGEMOB no plano anual (`assured_installments`). As páginas só anunciam "sem juros" com 12. **Gera custo.** |
+| `INFINITEPAY_DESATIVADO` | `true` desliga o gateway (homologação) |

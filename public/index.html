@@ -397,6 +397,11 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin-bot
         <option value="delinquent">Inadimplente</option>
         <option value="canceled">Cancelado</option>
       </select>
+      <select id="saFiltroPeriodo" onchange="filtrarSubscriptions()" style="padding:9px 12px;border:1.5px solid var(--line);border-radius:9px;font-size:13px">
+        <option value="">Mensal e anual</option>
+        <option value="mensal">Mensal</option>
+        <option value="anual">Anual</option>
+      </select>
       <select id="saFiltroTipo" onchange="filtrarSubscriptions()" style="padding:9px 12px;border:1.5px solid var(--line);border-radius:9px;font-size:13px">
         <option value="">Todos os tipos</option>
         <option value="imobiliaria">Imobiliária</option>
@@ -408,7 +413,7 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin-bot
         <table class="tbl">
           <thead><tr>
             <th>Cliente</th><th>Tipo</th><th>Plano</th><th>Status</th>
-            <th>Uso do mês</th><th>Extras</th><th>MRR</th><th>Renovação</th><th>Ações</th>
+            <th>Contrato</th><th>Uso do mês</th><th>Extras</th><th>MRR</th><th>Vencimento</th><th>Ações</th>
           </tr></thead>
           <tbody id="saTableBody"></tbody>
         </table>
@@ -496,7 +501,7 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin-bot
       </div>
       <div class="tbl-scroll">
         <table class="tbl">
-          <thead><tr><th>Nome</th><th>Limite/mês</th><th>Preço/mês</th><th>Usuários</th><th>Ativo</th><th>Ações</th></tr></thead>
+          <thead><tr><th>Nome</th><th>Limite/mês</th><th>Preço/mês</th><th>Anual (total)</th><th>Usuários</th><th>Ativo</th><th>Ações</th></tr></thead>
           <tbody id="saPlanoBody"></tbody>
         </table>
       </div>
@@ -539,7 +544,9 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin-bot
       <div class="field" style="grid-column:1/-1"><label>Nome *</label><input id="pl_nome" placeholder="Ex.: Prime"></div>
       <div class="field"><label>Limite/mês *</label><input id="pl_limite" type="number" placeholder="50 (-1 = ilimitado)"></div>
       <div class="field"><label>Preço/mês (R$) *</label><input id="pl_valor" type="number" step="0.01" placeholder="99.90"></div>
+      <div class="field"><label>Preço anual total (R$)</label><input id="pl_anual" type="number" step="0.01" placeholder="Vazio = sem plano anual"></div>
       <div class="field"><label>Máx. usuários</label><input id="pl_usuarios" type="number" placeholder="5 (-1 = ilimitado)"></div>
+      <p style="grid-column:1/-1;font-size:12px;color:var(--ink-3)">Preços novos valem para novas contratações e renovações; contratos e pagamentos existentes não mudam.</p>
     </div>
     <div class="nav-row" style="margin-top:16px">
       <button class="btn btn-ghost" onclick="document.getElementById('modalPlano').classList.remove('open')">Cancelar</button>
@@ -2766,7 +2773,8 @@ async function carregarSubscriptions(){
     const status=document.getElementById('saFiltroStatus')?.value||'';
     const tipo=document.getElementById('saFiltroTipo')?.value||'';
     const search=document.getElementById('saSearch')?.value||'';
-    const params=new URLSearchParams({plano,status,tipo,search});
+    const periodicidade=document.getElementById('saFiltroPeriodo')?.value||'';
+    const params=new URLSearchParams({plano,status,tipo,search,periodicidade});
     const r=await fetch('/api/admin/subscriptions?'+params,{headers:Auth.headers()});
     _saSubscriptionList=await r.json();
     renderSubscriptions();
@@ -2783,13 +2791,15 @@ function renderSubscriptions(){
   const lista=_saSubscriptionList;
   document.getElementById('saTableBody').innerHTML=lista.map(s=>{
     const barColor=s.pct>=100?'var(--red)':s.pct>=90?'var(--gold)':'var(--brand)';
-    const renovacao=s.renewalDate?new Date(s.renewalDate).toLocaleDateString('pt-BR'):'—';
-    const trial=s.trialExpiration?`<div style="font-size:11px;color:var(--ink-3)">Trial até ${new Date(s.trialExpiration).toLocaleDateString('pt-BR')}</div>`:'';
+    const renovacao=(s.vencimento||s.renewalDate)?new Date(s.vencimento||s.renewalDate).toLocaleDateString('pt-BR'):'—';
+    const contrato=s.valorContratadoCentavos?`<span class="badge ${s.periodicidade==='anual'?'b-gold':'b-gray'}">${s.periodicidade==='anual'?'Anual':'Mensal'}</span><div style="font-size:11.5px;color:var(--ink-2);margin-top:3px">Pago ${BRL(s.valorContratadoCentavos/100)}${s.descontoCentavos?' · desc. '+BRL(s.descontoCentavos/100):''}</div>${s.contratadoEm?`<div style="font-size:11px;color:var(--ink-3)">Contratado ${new Date(s.contratadoEm).toLocaleDateString('pt-BR')}</div>`:''}`:'<span style="font-size:12px;color:var(--ink-3)">—</span>';
+    const trial=s.status==='trial'&&s.trialExpiration?`<div style="font-size:11px;color:var(--ink-3)">Trial até ${new Date(s.trialExpiration).toLocaleDateString('pt-BR')}</div>`:'';
     return `<tr>
       <td><div class="prop">${esc(s.nome)}</div><div class="sub">${esc(s.email)}</div></td>
       <td><span class="badge ${s.tipoCliente==='corretor'?'b-blue':'b-gray'}">${s.tipoCliente==='corretor'?'Corretor':'Imobiliária'}</span></td>
       <td><span class="badge ${planoColors[s.planoSlug]||'b-gray'}">${esc(s.planoNome)}</span></td>
       <td><span class="badge ${subStatusBadge[s.status]||'b-gray'}">${esc(subStatusLabel[s.status]||s.status)}</span>${trial}</td>
+      <td>${contrato}</td>
       <td>
         <div style="font-size:12.5px;margin-bottom:3px">${s.usadas}/${s.limite===-1?'∞':s.limite}</div>
         ${s.limite>0?`<div style="width:90px;height:5px;background:var(--line);border-radius:99px">
@@ -2802,6 +2812,7 @@ function renderSubscriptions(){
         <div style="display:flex;flex-wrap:wrap;gap:4px">
           <button class="icon-btn" title="Editar cliente" onclick="abrirEditarCliente('${s._id}','${s.tipoCliente||'imobiliaria'}')" style="background:var(--brand-soft);border-color:var(--brand);color:var(--brand)">✏️</button>
           <button class="icon-btn" title="Alterar plano" data-nome="${esc(s.nome)}" onclick="abrirAlterarPlano('${s._id}',this.dataset.nome)">📋</button>
+          <button class="icon-btn" title="Pagamentos e histórico" data-nome="${esc(s.nome)}" onclick="abrirPagamentosSA('${s._id}',this.dataset.nome)">🧾</button>
           <button class="icon-btn" title="Créditos" data-nome="${esc(s.nome)}" onclick="abrirModalCreditos('${s._id}',this.dataset.nome)">💰</button>
           <button class="icon-btn" title="Resetar consumo" onclick="resetarConsumo('${s._id}')">🔄</button>
           <button class="icon-btn" title="Modo Suporte — acessar conta" data-nome="${esc(s.nome)}" onclick="entrarModoSuporte('${s._id}',this.dataset.nome)">🔑</button>
@@ -2811,7 +2822,47 @@ function renderSubscriptions(){
         </div>
       </td>
     </tr>`;
-  }).join('')||'<tr><td colspan="9" style="text-align:center;color:var(--ink-3);padding:20px">Nenhum resultado.</td></tr>';
+  }).join('')||'<tr><td colspan="10" style="text-align:center;color:var(--ink-3);padding:20px">Nenhum resultado.</td></tr>';
+}
+
+// Pagamentos do cliente (Super Admin): valores, forma, transação e vigência;
+// estorno registrado aqui depois de feito no app da InfinitePay.
+const _SA_PAG = { approved:['b-green','Aprovado'], processing:['b-blue','Processando'], pending:['b-gold','Aguardando'], expired:['b-gray','Expirado'], refunded:['b-red','Estornado'], canceled:['b-gray','Cancelado'] };
+let _saPagImob = null, _saPagNome = '';
+async function abrirPagamentosSA(imobId, nome){
+  _saPagImob = imobId; _saPagNome = nome;
+  let lista = [], hist = [];
+  try { lista = await fetch('/api/pagamentos/admin/lista?imobiliariaId=' + encodeURIComponent(imobId), { headers: Auth.headers() }).then(r => r.json()); } catch(e) {}
+  try { hist = await fetch('/api/admin/subscriptions/' + encodeURIComponent(imobId) + '/historico', { headers: Auth.headers() }).then(r => r.json()); } catch(e) {}
+  const brl = c => BRL((c||0)/100);
+  const linhas = (Array.isArray(lista) ? lista : []).map(p => {
+    const [cls, txt] = _SA_PAG[p.status] || ['b-gray', p.status];
+    const forma = p.metodo ? (p.metodo === 'pix' ? 'Pix' : 'Cartão' + (p.parcelas > 1 ? ' ' + p.parcelas + 'x' : '')) : '—';
+    const vig = p.vigenciaInicio ? new Date(p.vigenciaInicio).toLocaleDateString('pt-BR') + ' → ' + new Date(p.vigenciaFim).toLocaleDateString('pt-BR') : '—';
+    const estorno = p.status === 'approved' && p.aplicacaoStatus === 'applied' && /^[0-9a-f-]{36}$/.test(p.orderNsu) ? `<button class="icon-btn" title="Registrar estorno (já feito na InfinitePay)" onclick="registrarEstornoSA('${p.orderNsu}')">↩</button>` : '';
+    return `<tr><td>${esc(new Date(p.criadoEm).toLocaleDateString('pt-BR'))}</td><td>${esc(p.planoNome)} ${p.periodicidade==='anual'?'anual':'mensal'}</td>
+      <td>${esc(brl(p.valorOriginalCentavos))}</td><td>${p.descontoCentavos?esc(brl(p.descontoCentavos)):'—'}</td><td><b>${esc(brl(p.valorPagoCentavos ?? p.valorCentavos))}</b></td>
+      <td>${esc(forma)}</td><td style="font-family:monospace;font-size:11px">${esc(p.transactionNsu||'—')}</td><td><span class="badge ${cls}">${esc(txt)}</span></td><td style="font-size:11.5px">${esc(vig)}</td><td>${estorno}</td></tr>`;
+  }).join('') || '<tr><td colspan="10" style="text-align:center;color:var(--ink-3);padding:14px">Nenhum pagamento.</td></tr>';
+  const histHtml = (Array.isArray(hist) ? hist : []).slice(0, 20).map(h => `<li>${esc(new Date(h.criadoEm).toLocaleDateString('pt-BR'))} — ${esc(h.previousPlanNome||'—')} → ${esc(h.newPlanNome||'—')} (${esc(h.changedBy||'')}${h.motivo?': '+esc(h.motivo):''})</li>`).join('') || '<li>Sem alterações registradas.</li>';
+  let ov = document.getElementById('modalPagamentosSA');
+  if(!ov){ ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'modalPagamentosSA'; ov.addEventListener('click', e => { if(e.target === ov) ov.classList.remove('open'); }); document.body.appendChild(ov); }
+  ov.innerHTML = `<div class="modal" style="max-width:980px;max-height:88vh;overflow:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h2>Pagamentos — ${esc(nome)}</h2>
+      <button class="btn btn-ghost" onclick="document.getElementById('modalPagamentosSA').classList.remove('open')">✕</button></div>
+    <div class="tbl-scroll"><table class="tbl" style="font-size:12.5px"><thead><tr><th>Data</th><th>Plano</th><th>Valor original</th><th>Desconto</th><th>Pago</th><th>Forma</th><th>Transação</th><th>Status</th><th>Vigência</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>
+    <h3 style="font-size:14px;margin:18px 0 6px">Histórico da assinatura</h3><ul style="font-size:12.5px;color:var(--ink-2);margin-left:18px">${histHtml}</ul></div>`;
+  ov.classList.add('open');
+}
+async function registrarEstornoSA(orderNsu){
+  if(!confirm('Registrar o estorno deste pagamento? Faça o estorno antes no app da InfinitePay. O período liberado por ele será retirado da vigência do cliente.')) return;
+  try{
+    const r = await fetch('/api/pagamentos/admin/' + encodeURIComponent(orderNsu) + '/estorno', { method: 'POST', headers: Auth.headers() });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(d.erro || 'Falha ao registrar estorno.');
+    showToast('Estorno registrado.', 'success');
+    abrirPagamentosSA(_saPagImob, _saPagNome); carregarSubscriptions();
+  }catch(e){ showToast(e.message, 'error'); }
 }
 
 async function abrirAlterarPlano(imobId, nome){
@@ -2900,25 +2951,27 @@ async function carregarPlanosSA(){
     <td><b>${esc(p.nome)}</b></td>
     <td>${p.limite===-1?'Ilimitado':p.limite}</td>
     <td>${p.valorMensal>0?BRL(p.valorMensal):'Grátis'}</td>
+    <td>${p.valorAnual>0?BRL(p.valorAnual)+(p.valorMensal>0?` <span style="font-size:11px;color:var(--ink-3)">(−${Math.round((1-p.valorAnual/(p.valorMensal*12))*100)}%)</span>`:''):'—'}</td>
     <td>${p.maxUsuarios===-1?'Ilimitado':(p.maxUsuarios||1)}</td>
     <td><span class="badge ${p.ativo?'b-green':'b-red'}">${p.ativo?'Ativo':'Inativo'}</span></td>
-    <td><button class="icon-btn" data-nome="${esc(p.nome)}" onclick="editarPlano('${p._id}',this.dataset.nome,${p.limite},${p.valorMensal||0},${p.maxUsuarios||1})">✏️</button>
+    <td><button class="icon-btn" data-nome="${esc(p.nome)}" onclick="editarPlano('${p._id}',this.dataset.nome,${p.limite},${p.valorMensal||0},${p.maxUsuarios||1},${p.valorAnual||0})">✏️</button>
         <button class="icon-btn" onclick="excluirPlano('${p._id}')">🗑</button></td>
   </tr>`).join('');
 }
 
-function abrirModalPlano(){ _saPlanoEditId=null; document.getElementById('modalPlanoTitle').textContent='Novo plano'; ['pl_nome','pl_limite','pl_valor','pl_usuarios'].forEach(id=>document.getElementById(id).value=''); document.getElementById('modalPlano').classList.add('open'); }
-function editarPlano(id,nome,limite,valor,usuarios){ _saPlanoEditId=id; document.getElementById('modalPlanoTitle').textContent='Editar plano'; document.getElementById('pl_nome').value=nome; document.getElementById('pl_limite').value=limite; document.getElementById('pl_valor').value=valor; document.getElementById('pl_usuarios').value=usuarios; document.getElementById('modalPlano').classList.add('open'); }
+function abrirModalPlano(){ _saPlanoEditId=null; document.getElementById('modalPlanoTitle').textContent='Novo plano'; ['pl_nome','pl_limite','pl_valor','pl_usuarios','pl_anual'].forEach(id=>document.getElementById(id).value=''); document.getElementById('modalPlano').classList.add('open'); }
+function editarPlano(id,nome,limite,valor,usuarios,anual){ document.getElementById('pl_anual').value=anual>0?anual:''; _saPlanoEditId=id; document.getElementById('modalPlanoTitle').textContent='Editar plano'; document.getElementById('pl_nome').value=nome; document.getElementById('pl_limite').value=limite; document.getElementById('pl_valor').value=valor; document.getElementById('pl_usuarios').value=usuarios; document.getElementById('modalPlano').classList.add('open'); }
 async function salvarPlano(){
   const nome=document.getElementById('pl_nome').value.trim();
   const limite=document.getElementById('pl_limite').value;
   const valor=document.getElementById('pl_valor').value;
   const usuarios=document.getElementById('pl_usuarios').value;
+  const anual=document.getElementById('pl_anual').value;
   if(!nome||!limite){showToast('Nome e limite obrigatórios.','error');return;}
   const url=_saPlanoEditId?`/api/admin/planos/${_saPlanoEditId}`:'/api/admin/planos';
   const method=_saPlanoEditId?'PUT':'POST';
   try{
-    const r=await fetch(url,{method,headers:Auth.headers(),body:JSON.stringify({nome,limite:parseInt(limite),valorMensal:parseFloat(valor||0),maxUsuarios:parseInt(usuarios||1),ativo:true})});
+    const r=await fetch(url,{method,headers:Auth.headers(),body:JSON.stringify({nome,limite:parseInt(limite),valorMensal:parseFloat(valor||0),valorAnual:anual===''?null:parseFloat(anual),maxUsuarios:parseInt(usuarios||1),ativo:true})});
     if(!r.ok) throw new Error((await r.json()).erro);
     document.getElementById('modalPlano').classList.remove('open');
     showToast('Plano salvo!','success'); carregarPlanosSA(); _resetFiltroPlanos();
@@ -2991,8 +3044,15 @@ function apresentarAssinatura(d){
   } else if(st === 'trial_expirado'){
     a = { titulo: 'Seu teste terminou', texto: 'Seus dados continuam disponíveis. Assine um plano para criar novas autorizações.', cta: 'Assinar plano' };
   } else if(st === 'ativo'){
-    const venc = _dataBR(sub.planoVencimento);
-    a = { titulo: `Plano ${nomePlano}`, texto: (venc ? `Válido até ${venc} · ` : '') + uso, cta: venc ? 'Renovar plano' : null, secundario: true };
+    const c = d.contrato || {};
+    const venc = _dataBR(c.vencimento || sub.planoVencimento);
+    const anual = c.periodicidade === 'anual';
+    const resta = Number.isInteger(c.diasRestantes) ? ` (${c.diasRestantes} dia${c.diasRestantes===1?'':'s'})` : '';
+    a = { titulo: `Plano ${nomePlano}${venc ? (anual ? ' · Anual' : ' · Mensal') : ''}`,
+          texto: (venc ? `Vigente até ${venc}${resta} · ` : '') + uso + (c.limitesRenovamEm ? ` · limites renovam em ${_dataBR(c.limitesRenovamEm)}` : ''),
+          cta: venc ? 'Renovar plano' : null, secundario: true,
+          ctaAnual: venc && !anual ? 'Mudar para anual (−20%)' : null,
+          planoSlug: sub.planoSlug, periodicidade: anual ? 'anual' : 'mensal' };
   } else if(st === 'vencido'){
     a = { titulo: 'Seu plano venceu', texto: 'Seus dados continuam disponíveis. Renove para criar novas autorizações.', cta: 'Renovar plano' };
   } else if(st === 'aguardando_pagamento'){
@@ -3003,14 +3063,62 @@ function apresentarAssinatura(d){
     a = { titulo: `Plano ${nomePlano}`, texto: acesso.motivo || uso, cta: null };
   }
   a.bloqueado = acesso.podeOperar === false;
-  if(!titular) a.cta = null;
+  if(!titular){ a.cta = null; a.ctaAnual = null; }
   if(a.bloqueado && st !== 'suspenso' && Auth.user?.role === 'corretor'){
     a.texto = 'Fale com o administrador da sua imobiliária para regularizar o plano.';
   }
   return a;
 }
 
-function irParaCheckout(){ window.location.href = '/checkout.html'; }
+// Slug vai dentro de onclick (string JS): só o formato gerado pelo servidor.
+const _slugSeguro = v => /^[a-z0-9-]{1,40}$/.test(String(v||'')) ? v : '';
+// Leva plano/periodicidade ao checkout (só pré-seleção: preço vem do servidor).
+function irParaCheckout(plano, periodo){
+  const q = new URLSearchParams();
+  if(plano) q.set('plano', plano);
+  if(periodo) q.set('periodo', periodo);
+  window.location.href = '/checkout.html' + (q.toString() ? '?' + q : '');
+}
+
+// Minha assinatura: contrato vigente e histórico de pagamentos (só leitura).
+const _brlC = c => (Number(c||0)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const _STATUS_PAG = { approved:['b-green','Aprovado'], processing:['b-blue','Em processamento'], pending:['b-gold','Aguardando pagamento'], expired:['b-gray','Link expirado'], refunded:['b-red','Estornado'], canceled:['b-gray','Cancelado'], rejected:['b-red','Recusado'] };
+async function abrirMinhaAssinatura(){
+  let d = null, pags = [];
+  try { const r = await fetch('/api/minha-assinatura', { headers: Auth.headers() }); if(r.ok) d = await r.json(); } catch(e){}
+  try { const r = await fetch('/api/pagamentos', { headers: Auth.headers() }); if(r.ok) pags = await r.json(); } catch(e){}
+  if(!d){ showToast('Não foi possível carregar a assinatura.', 'error'); return; }
+  const sub = d.sub || {}, c = d.contrato || {}, st = (d.acesso||{}).statusEfetivo;
+  const anual = c.periodicidade === 'anual';
+  const titular = Auth.user?.role === 'admin' && !Auth.user?.modoSuporte;
+  const linha = (k, v) => v ? `<div class="sum-row"><span>${esc(k)}</span><b>${esc(v)}</b></div>` : '';
+  const situacao = { ativo:'Ativa', vencido:'Vencida', trial_ativo:'Teste grátis', trial_expirado:'Teste encerrado', aguardando_pagamento:'Pagamento pendente', suspenso:'Suspensa' }[st] || '—';
+  const contrato = linha('Plano', sub.planoNome) + linha('Modalidade', c.vencimento ? (anual ? 'Anual (12 meses)' : 'Mensal (30 dias)') : '')
+    + linha('Situação', situacao) + linha('Início da vigência', _dataBR(c.inicioVigencia)) + linha('Vencimento', _dataBR(c.vencimento))
+    + linha('Vigência restante', Number.isInteger(c.diasRestantes) && c.vencimento ? c.diasRestantes + ' dia' + (c.diasRestantes===1?'':'s') : '')
+    + linha('Valor contratado', c.valorContratadoCentavos ? _brlC(c.valorContratadoCentavos) + (anual ? ' (12 meses)' : ' (30 dias)') : '')
+    + linha('Desconto', c.descontoCentavos ? _brlC(c.descontoCentavos) : '')
+    + linha('Autorizações no mês', `${d.usadas} de ${d.limite===-1?'ilimitadas':d.limite}` + (d.extras ? ` + ${d.extras} extra${d.extras>1?'s':''}` : ''))
+    + linha('Limites renovam em', _dataBR(c.limitesRenovamEm));
+  const hist = pags.length ? `<table class="tbl" style="font-size:12.5px"><thead><tr><th>Data</th><th>Plano</th><th>Valor</th><th>Pagamento</th><th>Status</th></tr></thead><tbody>${pags.map(p => {
+      const [cls, txt] = _STATUS_PAG[p.status] || ['b-gray', p.status];
+      const forma = p.metodo ? (p.metodo === 'pix' ? 'Pix' : 'Cartão' + (p.parcelas > 1 ? ' ' + p.parcelas + 'x' : '')) : '—';
+      return `<tr><td>${esc(_dataBR(p.aprovadoEm || p.criadoEm))}</td><td>${esc(p.planoNome)} ${p.periodicidade==='anual'?'anual':'mensal'}</td><td>${esc(_brlC(p.valorCentavos))}</td><td>${esc(forma)}</td><td><span class="badge ${cls}">${esc(txt)}</span></td></tr>`;
+    }).join('')}</tbody></table>` : '<p style="color:var(--ink-3);font-size:13px">Nenhum pagamento ainda.</p>';
+  const acoes = titular ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
+      <button class="btn btn-primary" onclick="irParaCheckout('${_slugSeguro(sub.planoSlug)}','${anual?'anual':'mensal'}')">${c.vencimento ? 'Renovar' : 'Contratar plano'}</button>
+      ${c.vencimento && !anual ? `<button class="btn btn-ghost" onclick="irParaCheckout('${_slugSeguro(sub.planoSlug)}','anual')">Mudar para anual (−20%)</button>` : ''}
+      <button class="btn btn-ghost" onclick="irParaCheckout()">Alterar plano</button></div>
+      <p style="font-size:12px;color:var(--ink-3);margin-top:10px">Renovação, mudança para anual ou troca de plano começam no vencimento atual: nenhum dia já pago é perdido. Não há cobrança automática.</p>` : '';
+  let ov = document.getElementById('modalMinhaAssinatura');
+  if(!ov){ ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'modalMinhaAssinatura'; ov.addEventListener('click', e => { if(e.target === ov) ov.classList.remove('open'); }); document.body.appendChild(ov); }
+  ov.innerHTML = `<div class="modal" style="max-width:640px;max-height:88vh;overflow:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h2>Minha assinatura</h2>
+      <button class="btn btn-ghost" onclick="document.getElementById('modalMinhaAssinatura').classList.remove('open')">✕</button></div>
+    ${contrato}${acoes}
+    <h3 style="font-size:14px;margin:20px 0 8px">Histórico de pagamentos</h3><div style="overflow-x:auto">${hist}</div></div>`;
+  ov.classList.add('open');
+}
 
 async function carregarUsoPlaino(){
   try{
@@ -3025,16 +3133,18 @@ async function carregarUsoPlaino(){
     const cor=a.bloqueado?'var(--red)':d.pct>=100?'var(--red)':d.pct>=90?'#DC6803':d.pct>=80?'var(--gold)':'var(--brand)';
     const bgAlerta=a.bloqueado||d.alerta==='critico'?'#FEF3F2':d.alerta==='urgente'?'#FFF6ED':d.alerta==='aviso'?'var(--gold-soft)':'var(--brand-soft)';
     const bordAlerta=a.bloqueado||d.alerta==='critico'?'var(--red)':d.alerta==='urgente'?'#DC6803':d.alerta==='aviso'?'var(--gold)':'var(--brand)';
-    const botao=a.cta?(a.secundario
-      ?`<button onclick="irParaCheckout()" style="background:transparent;color:var(--brand);border:1.5px solid var(--brand);border-radius:8px;padding:5px 13px;font-size:12.5px;font-weight:700;cursor:pointer">${esc(a.cta)}</button>`
-      :`<button onclick="irParaCheckout()" style="background:var(--brand);color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:12.5px;font-weight:700;cursor:pointer">${esc(a.cta)}</button>`):'';
+    const botao=(a.ctaAnual?`<button onclick="irParaCheckout('${_slugSeguro(a.planoSlug)}','anual')" style="background:var(--gold);color:#fff;border:none;border-radius:8px;padding:6px 13px;font-size:12.5px;font-weight:700;cursor:pointer">${esc(a.ctaAnual)}</button>`:'')
+      +`<button onclick="abrirMinhaAssinatura()" style="background:transparent;color:var(--ink-2);border:1.5px solid var(--line);border-radius:8px;padding:5px 12px;font-size:12.5px;font-weight:700;cursor:pointer">Detalhes</button>`
+      +(a.cta?(a.secundario
+      ?`<button onclick="irParaCheckout('${_slugSeguro(a.planoSlug)}','${(a.periodicidade==='anual'?'anual':'mensal')}')" style="background:transparent;color:var(--brand);border:1.5px solid var(--brand);border-radius:8px;padding:5px 13px;font-size:12.5px;font-weight:700;cursor:pointer">${esc(a.cta)}</button>`
+      :`<button onclick="irParaCheckout()" style="background:var(--brand);color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:12.5px;font-weight:700;cursor:pointer">${esc(a.cta)}</button>`):'');
     banner.innerHTML=`<div style="background:${bgAlerta};border:1.5px solid ${bordAlerta};border-radius:14px;padding:16px 20px;margin-bottom:4px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
         <div>
           <b style="font-family:'Sora',sans-serif;font-size:14px">${a.bloqueado?'🔒 ':''}${esc(a.titulo)}</b>
           <div style="margin-top:2px;font-size:13px;color:var(--ink-2)">${esc(a.texto)}</div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           ${d.extras>0&&!acesso.trial?`<span class="badge b-blue">💰 ${d.extras} extra${d.extras>1?'s':''}</span>`:''}
           <span style="font-weight:700;font-size:15px;color:${cor}">${d.pct}%</span>
           ${botao}

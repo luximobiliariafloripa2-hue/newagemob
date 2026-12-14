@@ -56,7 +56,7 @@ async function verificar(){
 
   if(httpStatus === 401) return render('login');
   const st = pedido?.status;
-  if(st === 'approved' || st === 'rejected' || st === 'canceled') return render(st, pedido);
+  if(st === 'approved' || st === 'rejected' || st === 'canceled' || st === 'expired' || st === 'refunded') return render(st, pedido);
   if(tentativas < MAX_TENTATIVAS && (st === 'pending' || st === 'processing' || !pedido)){
     setTimeout(verificar, INTERVALO_MS);
     return;
@@ -70,7 +70,7 @@ function render(st, pedido){
     card.innerHTML = `
       <div class="icon ok">✓</div>
       <h1>Pagamento aprovado!</h1>
-      <p>Seu plano <b>${esc(pedido?.planoNome)}</b> foi liberado por 30 dias.</p>
+      <p>Seu plano <b>${esc(pedido?.planoNome)}</b>${pedido?.periodicidade === 'anual' ? ' anual' : ''} foi liberado${pedido?.vigenciaFim ? ' até <b>' + esc(new Date(pedido.vigenciaFim).toLocaleDateString('pt-BR')) + '</b>' : (pedido?.periodicidade === 'anual' ? ' por 12 meses' : ' por 30 dias')}.</p>
       <a href="/index.html" class="btn">Acessar o painel →</a>`;
   } else if(st === 'pending' || st === 'processing'){
     card.innerHTML = `
@@ -78,6 +78,12 @@ function render(st, pedido){
       <h1>Pagamento em processamento</h1>
       <p>Ainda não recebemos a confirmação. Assim que o pagamento for confirmado, o plano é liberado automaticamente. Se já pagou e o plano não for liberado em alguns minutos, fale com o suporte.</p>
       <a href="/index.html" class="btn">Voltar ao painel</a>`;
+  } else if(st === 'expired'){
+    card.innerHTML = `
+      <div class="icon fail">✕</div>
+      <h1>Link de pagamento expirado</h1>
+      <p>Este link venceu sem pagamento. Gere um novo para concluir a contratação.</p>
+      <a href="/checkout.html" class="btn">Contratar novamente</a>`;
   } else if(st === 'login'){
     card.innerHTML = `
       <div class="icon pending">⏳</div>

@@ -30,7 +30,7 @@ class ErroInfinitepay extends Error {
 function carregarConfiguracao(env = process.env) {
   const flagDesativado = env.INFINITEPAY_DESATIVADO;
   if (flagDesativado === 'true') {
-    return { desativado: true, configurado: false, apiKey: '', handle: '', apiUrl: URL_OFICIAL };
+    return { desativado: true, configurado: false, apiKey: '', handle: '', apiUrl: URL_OFICIAL, parcelasSemJuros: 0 };
   }
   if (flagDesativado !== undefined && flagDesativado !== '' && flagDesativado !== 'false') {
     throw new Error('INFINITEPAY_DESATIVADO_invalido');
@@ -52,7 +52,13 @@ function carregarConfiguracao(env = process.env) {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('INFINITEPAY_API_URL_invalida');
     apiUrl = urlCustom.replace(/\/+$/, '');
   }
-  return { desativado: false, configurado: !!(apiKey && handle), apiKey, handle, apiUrl };
+  // Parcelas com taxa absorvida pelo AGEMOB (options.assured_installments, 0–12).
+  // Padrão 0: as taxas do parcelamento ficam com o comprador. Ligar gera custo
+  // (taxa da InfinitePay por parcela) e só com decisão comercial.
+  const brutoParcelas = (env.INFINITEPAY_PARCELAS_SEM_JUROS || '').trim();
+  const parcelasSemJuros = brutoParcelas === '' ? 0 : Number(brutoParcelas);
+  if (!Number.isInteger(parcelasSemJuros) || parcelasSemJuros < 0 || parcelasSemJuros > 12) throw new Error('INFINITEPAY_PARCELAS_SEM_JUROS_invalido');
+  return { desativado: false, configurado: !!(apiKey && handle), apiKey, handle, apiUrl, parcelasSemJuros };
 }
 
 // O nome do campo da URL na resposta de POST /links não está documentado
@@ -83,7 +89,8 @@ function avaliarConfirmacao(resposta, valorCentavos) {
   if (!Number.isInteger(resposta.amount) || resposta.amount !== valorCentavos) return { pago: false, motivo: 'valor_divergente' };
   if (!Number.isInteger(resposta.paid_amount) || resposta.paid_amount < resposta.amount) return { pago: false, motivo: 'valor_pago_menor' };
   const metodo = typeof resposta.capture_method === 'string' ? resposta.capture_method.slice(0, 32) : null;
-  return { pago: true, metodo };
+  const parcelas = Number.isInteger(resposta.installments) && resposta.installments >= 1 && resposta.installments <= 12 ? resposta.installments : null;
+  return { pago: true, metodo, parcelas, valorPagoCentavos: resposta.paid_amount };
 }
 
 function criarInfinitepayService(config) {
@@ -115,7 +122,7 @@ function criarInfinitepayService(config) {
     }
   }
 
-  async function criarLink({ orderNsu, valorCentavos, descricao, redirectUrl, webhookUrl, cliente, validoAte }) {
+  async function criarLink({ orderNsu, valorCentavos, descricao, redirectUrl, webhookUrl, cliente, validoAte, parcelasSemJuros = 0 }) {
     if (!configurado) throw new ErroInfinitepay(desativado ? 'desativado' : 'nao_configurado');
     const corpo = {
       handle: config.handle,
@@ -123,7 +130,7 @@ function criarInfinitepayService(config) {
       order_nsu: orderNsu,
       redirect_url: redirectUrl,
       webhook_url: webhookUrl,
-      options: { single_payment: true, valid_until: validoAte, assured_installments: 0 }
+      options: { single_payment: true, valid_until: validoAte, assured_installments: Number.isInteger(parcelasSemJuros) ? Math.max(0, Math.min(12, parcelasSemJuros)) : 0 }
     };
     if (cliente && (cliente.nome || cliente.email)) {
       corpo.customer = {};
@@ -146,7 +153,8 @@ function criarInfinitepayService(config) {
     return avaliarConfirmacao(resposta, valorCentavos);
   }
 
-  return { desativado, configurado, criarLink, verificarPagamento };
+  const parcelasSemJuros = configurado && Number.isInteger(config.parcelasSemJuros) ? config.parcelasSemJuros : 0;
+  return { desativado, configurado, parcelasSemJuros, criarLink, verificarPagamento };
 }
 
 module.exports = {

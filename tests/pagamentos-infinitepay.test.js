@@ -26,17 +26,20 @@ test('tabela de preços: reajuste único em db.planos, preserva personalizado, n
   const mem = () => Datastore.create({ inMemoryOnly: true });
   const db = { planos: mem(), config: mem(), subscriptions: mem(), pagamentos: mem() };
   const antigos = { trial: 0, start: 29.90, pro: 49.90, prime: 79.90, corporate: 0, enterprise: 0, unlimited: 0 };
-  for (const p of PLANOS_PADRAO) await db.planos.insert({ ...p, valorMensal: antigos[p.slug] });
+  // Instalação anterior: preço mensal antigo e sem valorAnual.
+  for (const { valorAnual, ...p } of PLANOS_PADRAO) await db.planos.insert({ ...p, valorMensal: antigos[p.slug] });
   await db.subscriptions.insert({ imobiliariaId: 'x', planoSlug: 'start', valorMensal: 29.90, status: 'active' });
   await db.pagamentos.insert({ orderNsu: 'o1', planoSlug: 'start', valorCentavos: 2990, status: 'pending' });
   const logs = [];
   const r = await aplicarTabelaPrecos(db, async (t, m) => logs.push(m));
-  assert.deepEqual(r.alterados.sort(), ['pro', 'start']);
+  assert.deepEqual(r.alterados.sort(), ['prime:anual', 'pro:anual', 'pro:mensal', 'start:anual', 'start:mensal']);
   const preco = async (slug) => (await db.planos.findOne({ slug })).valorMensal;
   assert.equal(await preco('start'), 39.90);
   assert.equal(await preco('pro'), 59.90);
   assert.equal(await preco('prime'), 79.90);
   for (const s of ['trial', 'corporate', 'enterprise', 'unlimited']) assert.equal(await preco(s), 0, s);
+  const anual = async (slug) => (await db.planos.findOne({ slug })).valorAnual;
+  assert.deepEqual([await anual('start'), await anual('pro'), await anual('prime'), await anual('corporate')], [382.80, 574.80, 766.80, undefined]);
   assert.equal((await db.subscriptions.findOne({})).valorMensal, 29.90, 'contrato existente intocado');
   assert.equal((await db.pagamentos.findOne({})).valorCentavos, 2990, 'pedido existente intocado');
   assert.equal(logs.length, 1);
@@ -47,9 +50,10 @@ test('tabela de preços: reajuste único em db.planos, preserva personalizado, n
 
   // Instalação com preço personalizado antes do reajuste: preservado.
   const db2 = { planos: mem(), config: mem() };
-  for (const p of PLANOS_PADRAO) await db2.planos.insert({ ...p, valorMensal: p.slug === 'start' ? 34.90 : antigos[p.slug] });
+  for (const p of PLANOS_PADRAO) await db2.planos.insert({ ...p, valorMensal: p.slug === 'start' ? 34.90 : antigos[p.slug], ...(p.slug === 'pro' ? { valorAnual: 500 } : {}) });
   const r2 = await aplicarTabelaPrecos(db2);
-  assert.deepEqual(r2.preservados, ['start']);
+  assert.deepEqual(r2.preservados, ['start:mensal']);
+  assert.equal((await db2.planos.findOne({ slug: 'pro' })).valorAnual, 500, 'anual personalizado preservado');
   assert.equal((await db2.planos.findOne({ slug: 'start' })).valorMensal, 34.90);
   assert.equal((await db2.planos.findOne({ slug: 'pro' })).valorMensal, 59.90);
 
@@ -87,7 +91,7 @@ async function infinitepayFalsa(t) {
   return { url: `http://127.0.0.1:${srv.address().port}`, estado };
 }
 
-async function subir(t, urlIp) {
+async function subir(t, urlIp, envExtra = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agemob-pag-test-'));
   const DATA = path.join(tmp, 'data');
   fs.mkdirSync(DATA, { recursive: true });
@@ -98,7 +102,7 @@ async function subir(t, urlIp) {
     JWT_SECRET: 'jwt-teste-' + crypto.randomBytes(8).toString('hex'), SUPER_ADMIN_PASS: 'Sup3r-teste-123',
     BREVO_API_KEY: '', BREVO_SENDER: '',
     INFINITEPAY_API_URL: urlIp, INFINITEPAY_API_KEY: 'chave-ficticia-teste', INFINITEPAY_HANDLE: 'agemob-teste',
-    DOSSIE_SIGNING_PRIVATE_KEY: crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) } });
+    DOSSIE_SIGNING_PRIVATE_KEY: crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }), ...envExtra } });
   let saida = '';
   t.after(() => { filho.kill(); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} });
   await new Promise((ok, falha) => {
