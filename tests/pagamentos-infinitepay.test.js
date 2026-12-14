@@ -235,4 +235,28 @@ test('contratação automática: checkout com preço do cadastro, confirmação 
     assert.ok(Math.abs(venc2 - (venc1 + 30 * DIA)) < 60000, `renovado uma vez: ${(venc2 - venc1) / DIA} dias`);
     assert.equal(ler('logs').filter(l => /aplicado por pagamento InfinitePay/.test(l.mensagem || '') && (l.mensagem || '').includes(ordem3)).length, 1);
   });
+
+  await t.test('Super Admin altera preço e limite: contratos e pagamentos existentes preservados; vale para novas compras e renovações', async () => {
+    const pagamentosAntes = JSON.stringify(ler('pagamentos').map(p => [p.orderNsu, p.valorCentavos, p.status]).sort());
+    const subAntes = assinatura();
+    const imobAntes = ler('imobiliarias').find(i => i._id === imobId);
+    const r = await api('PUT', `/api/admin/planos/${pro._id}`, { nome: 'Pro', limite: 30, valorMensal: 69.90, maxUsuarios: 2, ativo: true }, todos.token);
+    assert.equal(r.status, 200, JSON.stringify(r.j));
+    const subDepois = assinatura();
+    assert.equal(subDepois.valorMensal, 59.90, 'valor do contrato preservado');
+    assert.equal(subDepois.limiteAutorizacoes, subAntes.limiteAutorizacoes, 'limite do contrato preservado');
+    assert.equal(subDepois.planoVencimento, subAntes.planoVencimento);
+    assert.equal(ler('imobiliarias').find(i => i._id === imobId).limiteAutorizacoes, imobAntes.limiteAutorizacoes);
+    assert.equal(JSON.stringify(ler('pagamentos').map(p => [p.orderNsu, p.valorCentavos, p.status]).sort()), pagamentosAntes, 'pagamentos intocados');
+    assert.equal((await api('GET', '/api/uso-plano', undefined, tok)).j.limite, 25);
+    // Nova contratação/renovação: preço e limite novos.
+    const nova = await api('POST', '/api/pagamentos/criar', { planoId: pro._id }, tok);
+    assert.equal(ipf.estado.links.at(-1).items[0].price, 6990);
+    ipf.estado.respostaCheck.set(`${nova.j.orderNsu}|TX-OK-4`, { success: true, paid: true, amount: 6990, paid_amount: 6990 });
+    assert.equal((await webhook(nova.j.orderNsu, 'TX-OK-4')).status, 200);
+    const renovada = assinatura();
+    assert.equal(renovada.valorMensal, 69.90);
+    assert.equal(renovada.limiteAutorizacoes, 30);
+    assert.equal((await api('GET', '/api/uso-plano', undefined, tok)).j.limite, 30);
+  });
 });

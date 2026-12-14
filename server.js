@@ -1179,17 +1179,14 @@ app.put('/api/admin/planos/:id', authMiddleware(['super_admin']), async (req, re
     if (maxUsuarios !== undefined) update.maxUsuarios = parseInt(maxUsuarios || 1);
     if (ativo !== undefined) update.ativo = ativo;
     await db.planos.update({ _id: req.params.id }, { $set: update });
-    // Propagar preço/limite atualizado para todas as subscriptions com esse plano
+    // Preço e limite novos valem só para novas contratações e renovações: o
+    // pagamento confirmado aplica o plano vigente naquele momento (valor do
+    // pedido e limite do plano). Contratos existentes mantêm valorMensal e
+    // limiteAutorizacoes históricos; só o nome de exibição acompanha o plano.
     const subs = (await db.subscriptions.find({ planoId: req.params.id })).filter(ehAssinaturaVigente);
     for (const sub of subs) {
-      const updSub = { planoNome: nome, limiteAutorizacoes: parseInt(limite), atualizadoEm: new Date().toISOString() };
-      if (valorMensal !== undefined) updSub.valorMensal = parseFloat(valorMensal || 0);
-      await db.subscriptions.update({ _id: sub._id }, { $set: updSub });
-      await db.imobiliarias.update({ _id: sub.imobiliariaId }, { $set: {
-        planoNome:          nome,
-        limiteAutorizacoes: parseInt(limite),
-        atualizadoEm:       new Date().toISOString()
-      }});
+      await db.subscriptions.update({ _id: sub._id }, { $set: { planoNome: nome, atualizadoEm: new Date().toISOString() } });
+      await db.imobiliarias.update({ _id: sub.imobiliariaId }, { $set: { planoNome: nome, atualizadoEm: new Date().toISOString() } });
     }
     await log('admin', `Plano atualizado: ${nome} (limite:${limite}, valor:${valorMensal}, maxUsuarios:${maxUsuarios})`);
     res.json({ ok: true, propagados: subs.length });
