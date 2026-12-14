@@ -22,7 +22,8 @@ h1{font-family:'Sora',sans-serif;font-size:26px;font-weight:800;color:var(--navy
 .periodo{display:inline-flex;background:var(--paper);border:1.5px solid var(--line);border-radius:99px;padding:4px}
 .periodo button{border:0;background:transparent;font:inherit;font-size:13.5px;font-weight:700;color:var(--ink2);padding:8px 16px;border-radius:99px;cursor:pointer;transition:background .2s,color .2s;white-space:nowrap}
 .periodo button[aria-pressed="true"]{background:var(--navy);color:#fff}
-.periodo .selo{font-size:10.5px;font-weight:800;background:var(--gold);color:#fff;border-radius:99px;padding:2px 7px;margin-left:6px}
+.periodo .selo{font-size:10.5px;font-weight:800;background:linear-gradient(135deg,var(--gold),var(--gold2));color:var(--navy);border-radius:99px;padding:2px 7px;margin-left:6px}
+.periodo button[data-periodo="anual"][aria-pressed="false"]{box-shadow:inset 0 0 0 1.5px rgba(201,162,39,.55);color:var(--navy)}
 .plan-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}
 @media(max-width:640px){.plan-grid{grid-template-columns:1fr}.card{padding:20px}}
 .plan-card{border:1.5px solid var(--line);border-radius:14px;padding:16px;cursor:pointer;transition:.15s;text-align:center;background:#fff;font:inherit;color:inherit}
@@ -69,8 +70,8 @@ h1{font-family:'Sora',sans-serif;font-size:26px;font-weight:800;color:var(--navy
     <div class="topo">
       <div class="titulo" style="margin:0">Escolha o plano</div>
       <div class="periodo" role="group" aria-label="Periodicidade" id="periodo" style="display:none">
-        <button type="button" data-periodo="mensal" aria-pressed="false">Mensal</button>
-        <button type="button" data-periodo="anual" aria-pressed="true">Anual<span class="selo">−20%</span></button>
+        <button type="button" data-periodo="mensal" aria-pressed="true">Mensal</button>
+        <button type="button" data-periodo="anual" aria-pressed="false">Anual<span class="selo">20% OFF</span></button>
       </div>
     </div>
     <div class="plan-grid" id="planGrid"><div class="loading"><div class="spin"></div>Carregando planos...</div></div>
@@ -104,7 +105,8 @@ const dataBR = (iso) => { const d = iso ? new Date(iso) : null; return d && !isN
 // os mesmos usados na cobrança. A página só escolhe planoId e periodicidade.
 let planos = [];
 let planoSelecionado = null;
-let periodo = 'anual';
+// Sem escolha anterior (?periodo=), o padrão é o mensal.
+let periodo = 'mensal';
 let vigente = null;
 let pagamentoDisponivel = true;
 
